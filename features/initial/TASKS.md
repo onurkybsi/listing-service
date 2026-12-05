@@ -41,7 +41,7 @@ details, library versions and tuning choices for implementation.
 
 - [x] **T01 — Bootstrap the application.** Set up Java 27, Gradle and Spring Boot;
   verify it builds and starts without external services.
-- [ ] **T02 — Configure Spotless.** Add formatting commands and build-time checks.
+- [x] **T02 — Configure Spotless.** Add formatting commands and build-time checks.
 - [ ] **T03 — Define domain and event types.** Model listings, reservations and
   states, plus an event carrying identity, listing version and full search projection.
 - [ ] **T04 — Define transaction and time boundaries.** Make atomic operations and

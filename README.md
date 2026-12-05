@@ -12,6 +12,23 @@ Build and run the startup test:
 ./gradlew clean build
 ```
 
+Apply formatting:
+
+```sh
+./gradlew spotlessApply
+```
+
+Check formatting without changing files:
+
+```sh
+./gradlew spotlessCheck
+```
+
+Spotless formats Java sources with google-java-format's four-space AOSP style,
+including import cleanup. It also removes trailing whitespace and ensures a final
+newline in the Gradle build scripts, properties and version catalog. Formatting
+checks run automatically as part of `check` and `build`.
+
 Start the application:
 
 ```sh

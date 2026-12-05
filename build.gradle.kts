@@ -1,6 +1,7 @@
 plugins {
     java
     alias(libs.plugins.spring.boot)
+    alias(libs.plugins.spotless)
 }
 
 group = "com.onurkayabasi"
@@ -25,4 +26,16 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+spotless {
+    java {
+        target("src/**/*.java")
+        googleJavaFormat(libs.versions.google.java.format.get()).aosp()
+    }
+    format("buildFiles") {
+        target("*.gradle.kts", "gradle.properties", "gradle/libs.versions.toml")
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
 }

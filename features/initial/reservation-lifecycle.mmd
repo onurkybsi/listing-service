@@ -1,0 +1,38 @@
+sequenceDiagram
+    actor Caller
+    box Listing service
+        participant API as Listing API
+        participant W as Expiration worker
+    end
+    participant DB as PostgreSQL
+
+    Note over API,DB: All paths lock the listing first and recheck reservation state
+    Note over API,DB: PostgreSQL time determines expiry
+
+    alt Buyer cancels an active reservation before expiry
+        Caller->>API: Cancel own reservation
+        API->>DB: Begin and lock listing
+        API->>DB: Verify buyer and unexpired active reservation
+        API->>DB: Mark reservation CANCELLED and listing AVAILABLE
+        API->>DB: Increment listing version and insert outbox event
+        API->>DB: Commit
+        API-->>Caller: Cancelled
+    else Seller completes before expiry
+        Caller->>API: Complete sale for reservation
+        API->>DB: Begin and lock listing
+        API->>DB: Verify seller and unexpired active reservation
+        API->>DB: Mark reservation COMPLETED and listing SOLD
+        API->>DB: Increment listing version and insert outbox event
+        API->>DB: Commit
+        API-->>Caller: Completed
+    else Reservation expires
+        W->>DB: Begin and lock listing
+        W->>DB: Recheck reservation is ACTIVE and expires_at is at or before current time
+        W->>DB: Mark reservation EXPIRED and listing AVAILABLE
+        W->>DB: Increment listing version and insert outbox event
+        W->>DB: Commit
+    end
+
+    Note over API,DB: Completion at or after expires_at fails
+    Note over API,DB: A delayed worker does not extend the hold
+    Note over DB: Committed outbox events follow Debezium and Kafka to the service consumer

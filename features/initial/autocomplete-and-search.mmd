@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor Buyer
+    participant UI as Client
+    participant API as Listing service
+    participant ES as Elasticsearch
+    participant DB as PostgreSQL
+
+    alt Buyer types into search box
+        Buyer->>UI: Type query prefix
+        UI->>API: GET /listings/autocomplete?q=mount
+        API->>API: Validate input and bound result count
+        API->>ES: Match title prefixes and filter AVAILABLE listings
+        ES-->>API: Matching listing projections
+        API-->>UI: Up to 10 listings with IDs, titles and prices
+    else Buyer submits search
+        Buyer->>UI: Submit query
+        UI->>API: GET /listings/search?q=mountan+bike
+        API->>API: Validate input and bound result count
+        API->>ES: Search titles and descriptions with bounded fuzziness and AVAILABLE filter
+        ES-->>API: Ranked listing projections
+        API-->>UI: Search results
+    end
+
+    Note over API,ES: Healthy-system search freshness target is within 2 seconds
+    Note over API,ES: Search results may be stale and do not guarantee availability
+
+    opt Buyer reserves a result
+        Buyer->>UI: Select listing to reserve
+        UI->>API: Reserve listing ID
+        API->>DB: Check authoritative state and reserve in a transaction
+        DB-->>API: Transaction result
+        API-->>UI: Reservation confirmation or conflict
+    end

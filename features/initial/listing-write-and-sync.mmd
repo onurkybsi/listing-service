@@ -1,0 +1,29 @@
+sequenceDiagram
+    actor Seller
+    box Listing service
+        participant API as Listing API
+        participant Consumer as Kafka consumer
+    end
+    participant DB as PostgreSQL
+    participant CDC as Debezium
+    participant K as Kafka
+    participant ES as Elasticsearch
+
+    Seller->>API: Create or update listing
+    API->>DB: Begin transaction
+
+    opt Existing listing
+        API->>DB: Lock listing and check seller and availability
+    end
+
+    API->>DB: Save listing with new version
+    API->>DB: Insert outbox event with full search projection
+    API->>DB: Commit
+    API-->>Seller: Success with listing ID and version
+
+    CDC->>DB: Read committed outbox insert
+    CDC->>K: Publish event keyed by listing ID
+    K->>Consumer: Deliver event
+    Consumer->>ES: Apply document using listing ID and external version
+    ES-->>Consumer: Applied or already superseded
+    Consumer->>K: Commit processed offset

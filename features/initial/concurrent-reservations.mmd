@@ -1,0 +1,31 @@
+sequenceDiagram
+    actor A as Buyer A
+    actor B as Buyer B
+    participant API as Listing service
+    participant DB as PostgreSQL
+
+    A->>API: Reserve listing
+    B->>API: Reserve same listing
+
+    API->>DB: Transaction A begins and locks listing
+    API->>DB: Transaction B begins and requests same lock
+    Note over DB: Transaction B waits
+
+    opt Existing active reservation has expired
+        API->>DB: A expires old reservation and releases listing
+        API->>DB: A increments listing version and inserts outbox event
+    end
+
+    API->>DB: A verifies listing is available
+    API->>DB: A inserts ACTIVE reservation expiring in 15 minutes
+    API->>DB: A marks listing RESERVED and increments version
+    API->>DB: A inserts outbox event
+    API->>DB: Commit transaction A
+    API-->>A: Reservation confirmed with expiry
+
+    Note over DB: Transaction B acquires lock
+    API->>DB: B reads RESERVED state
+    API->>DB: Roll back transaction B
+    API-->>B: 409 Conflict
+
+    Note over DB: Partial unique index permits at most one ACTIVE reservation per listing

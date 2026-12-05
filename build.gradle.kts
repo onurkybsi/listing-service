@@ -1,0 +1,28 @@
+plugins {
+    java
+    alias(libs.plugins.spring.boot)
+}
+
+group = "com.onurkayabasi"
+version = "0.0.1-SNAPSHOT"
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(27)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation(platform(libs.spring.boot.bom))
+    implementation(libs.spring.boot.starter)
+    testImplementation(libs.spring.boot.starter.test)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
+}

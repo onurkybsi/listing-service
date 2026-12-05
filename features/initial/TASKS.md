@@ -39,7 +39,7 @@ details, library versions and tuning choices for implementation.
 
 ## 1. Foundation
 
-- [ ] **T01 — Bootstrap the application.** Set up Java 27, Gradle and Spring Boot;
+- [x] **T01 — Bootstrap the application.** Set up Java 27, Gradle and Spring Boot;
   verify it builds and starts without external services.
 - [ ] **T02 — Configure Spotless.** Add formatting commands and build-time checks.
 - [ ] **T03 — Define domain and event types.** Model listings, reservations and

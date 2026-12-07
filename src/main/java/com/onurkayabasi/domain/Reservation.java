@@ -39,4 +39,16 @@ public record Reservation(
     return new Reservation(
         id, createdAt, listingId, buyerId, ReservationStatus.CANCELLED, reservedAt, expiresAt, now);
   }
+
+  /**
+   * Returns an ACTIVE hold as COMPLETED with the supplied update time, preserving its original
+   * timestamps and identities. The caller checks authorization and expiry before this transition.
+   */
+  public Reservation complete(Instant now) {
+    if (status != ReservationStatus.ACTIVE) {
+      throw new IllegalStateException("Cannot complete reservation with status " + status);
+    }
+    return new Reservation(
+        id, createdAt, listingId, buyerId, ReservationStatus.COMPLETED, reservedAt, expiresAt, now);
+  }
 }

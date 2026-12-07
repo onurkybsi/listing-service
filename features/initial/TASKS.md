@@ -68,7 +68,7 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   retries and reservation creation through interfaces; keep state and event atomic.
 - [x] **T09 — Cancel reservations.** Verify the buyer and release the listing without
   affecting another buyer's current hold.
-- [ ] **T10 — Complete sales.** Verify the seller and unexpired hold before marking
+- [x] **T10 — Complete sales.** Verify the seller and unexpired hold before marking
   the reservation completed and listing sold.
 - [ ] **T11 — Expire holds.** Implement expiry and candidate processing without a
   scheduler. Reuse expiry handling in incoming operations so delayed cleanup cannot

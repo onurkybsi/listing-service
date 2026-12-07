@@ -166,6 +166,27 @@ Other source statuses raise `IllegalStateException`. The cancellation flow check
 buyer authorization and expiry before calling this method, and persists the new
 snapshot together with the released listing and event.
 
+`CompleteSale.execute(Command)` targets a reservation ID and listing ID, with
+seller identity supplied by the authenticated entrypoint. In one transaction it
+locks the listing, verifies seller ownership before `RESERVED` status, reads its
+current `ACTIVE` hold through `ReservationRepository.findActiveBy(listingId)`,
+and checks the requested reservation ID. Only then does it read authoritative
+time and require the hold to be strictly unexpired. Missing listings or stale
+reservation IDs raise `NotFoundException`, other callers raise
+`ForbiddenException`, and unreserved listings or expired holds raise
+`ConflictException`. A reserved listing without an active hold raises
+`IllegalStateException`. Rejected requests perform no writes.
+
+Successful completion uses `Listing.sell(now)` to create a `SOLD` revision and
+`Reservation.complete(now)` to create a `COMPLETED` snapshot. These methods require
+`RESERVED` and `ACTIVE` source states, respectively, and reject other states with
+`IllegalStateException`. The listing version increments with overflow protection;
+other listing fields and original hold times and identities are preserved. The
+flow updates the reservation and listing, then inserts the listing snapshot event,
+all in the same transaction. Both updated timestamps and event occurrence time
+share the post-lock time. The result contains the completed reservation after
+commit. Completion at or after expiry fails; shared expiry handling arrives in T11.
+
 `TimeSource.now()` supplies authoritative time inside that transaction. For an
 existing listing, acquire its lock before reading time and rechecking reservation
 state. The PostgreSQL adapter must read current wall-clock time on the same

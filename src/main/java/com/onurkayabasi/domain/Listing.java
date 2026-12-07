@@ -33,6 +33,11 @@ public record Listing(
     return transition(ListingStatus.RESERVED, ListingStatus.AVAILABLE, now);
   }
 
+  /** Returns the next revision as SOLD; only RESERVED listings can be sold. */
+  public Listing sell(Instant now) {
+    return transition(ListingStatus.RESERVED, ListingStatus.SOLD, now);
+  }
+
   private Listing transition(ListingStatus expected, ListingStatus target, Instant now) {
     if (status != expected) {
       throw new IllegalStateException("Cannot transition listing from " + status + " to " + target);

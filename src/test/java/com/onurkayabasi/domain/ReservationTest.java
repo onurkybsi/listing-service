@@ -125,4 +125,70 @@ final class ReservationTest {
       assertThat(reservation.updatedAt()).isEqualTo(RESERVED_AT);
     }
   }
+
+  @Nested
+  final class Complete {
+    @Test
+    void should_ReturnCompletedSnapshotWithoutChangingOriginal_When_ReservationIsActive() {
+      // given
+      var createdAt = RESERVED_AT.minusSeconds(1);
+      var expiresAt = RESERVED_AT.plusSeconds(900);
+      var now = RESERVED_AT.plusSeconds(60);
+      var reservation =
+          new Reservation(
+              ID,
+              createdAt,
+              LISTING_ID,
+              BUYER_ID,
+              ReservationStatus.ACTIVE,
+              RESERVED_AT,
+              expiresAt,
+              RESERVED_AT);
+
+      // when
+      var actual = reservation.complete(now);
+
+      // then
+      var expected =
+          new Reservation(
+              ID,
+              createdAt,
+              LISTING_ID,
+              BUYER_ID,
+              ReservationStatus.COMPLETED,
+              RESERVED_AT,
+              expiresAt,
+              now);
+      assertThat(actual).isEqualTo(expected);
+      assertThat(reservation)
+          .isEqualTo(
+              new Reservation(
+                  ID,
+                  createdAt,
+                  LISTING_ID,
+                  BUYER_ID,
+                  ReservationStatus.ACTIVE,
+                  RESERVED_AT,
+                  expiresAt,
+                  RESERVED_AT));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReservationStatus.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+    void should_RejectCompletion_When_ReservationIsNotActive(ReservationStatus status) {
+      // given
+      var expiresAt = RESERVED_AT.plusSeconds(900);
+      var reservation =
+          new Reservation(
+              ID, RESERVED_AT, LISTING_ID, BUYER_ID, status, RESERVED_AT, expiresAt, RESERVED_AT);
+
+      // when
+      var actual = catchThrowable(() -> reservation.complete(RESERVED_AT.plusSeconds(60)));
+
+      // then
+      assertThat(actual).isInstanceOf(IllegalStateException.class);
+      assertThat(reservation.status()).isEqualTo(status);
+      assertThat(reservation.updatedAt()).isEqualTo(RESERVED_AT);
+    }
+  }
 }

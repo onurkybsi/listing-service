@@ -26,10 +26,17 @@ sequenceDiagram
     API->>DB: Commit
     API-->>Caller: Cancelled
   else Seller completes before expiry
-    Caller->>API: Complete sale for reservation
-    API->>DB: Begin and lock listing
-    API->>DB: Verify seller and unexpired active reservation
-    API->>DB: Mark reservation COMPLETED and listing SOLD
+    Caller->>API: Complete sale by reservation ID and listing ID
+    API->>DB: Begin and lock listing via ListingRepository.findByForUpdate
+    API->>API: Verify seller then require RESERVED status
+    Note over API,DB: Wrong seller raises ForbiddenException; unreserved listing raises ConflictException
+    API->>DB: Read current ACTIVE hold via ReservationRepository.findActiveBy(listingId)
+    API->>API: Verify requested reservation ID matches current hold
+    Note over API,DB: Missing hold raises IllegalStateException; stale ID raises NotFoundException
+    API->>DB: Read TimeSource.now after locking and authorization; require now before expiresAt
+    Note over API,DB: Expired hold raises ConflictException without writes
+    API->>DB: ReservationRepository.update COMPLETED and ListingRepository.update SOLD
+    Note over API,DB: Reservation.complete(now) preserves hold times and identities; Listing.sell(now) increments version and sets updatedAt
     API->>DB: Increment listing version and insert outbox event
     API->>DB: Commit
     API-->>Caller: Completed

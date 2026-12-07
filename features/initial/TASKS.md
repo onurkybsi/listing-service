@@ -126,8 +126,7 @@ reuse the application flows rather than duplicating business rules.
   skip-locked expiration claims that lock listings before reading current holds.
 - [ ] **T21 — Wire transaction adapters.** Ensure jOOQ repository and outbox
   operations share one transaction and expiry reads the configured application
-  clock after locking. Migrate listing creation from the remaining legacy
-  `TimeSource` to the configured `Clock`.
+  clock after locking.
 - [ ] **T22 — Verify database guarantees.** Test rollback, competing reservations and
   cancellation/completion/expiry races using real PostgreSQL connections. Verify
   disjoint skip-locked expiry batches, fresh post-lock reservation snapshots and

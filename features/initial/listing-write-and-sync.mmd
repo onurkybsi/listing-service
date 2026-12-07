@@ -22,7 +22,7 @@ sequenceDiagram
   end
 
   API->>API: Read time after any lock wait
-  Note over API,DB: UpdateListing uses configured Clock.instant: CreateListing retains TimeSource pending migration
+  Note over API,DB: CreateListing and UpdateListing read the configured application Clock.instant
 
   opt Existing listing
     API->>DB: Recheck reservation expiry and availability

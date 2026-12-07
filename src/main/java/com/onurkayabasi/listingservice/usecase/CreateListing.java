@@ -2,43 +2,38 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
 import com.onurkayabasi.domain.ListingStatus;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
+import java.time.Clock;
 import java.util.Currency;
 import java.util.UUID;
 
 /** Creates an available listing and its initial outbox event atomically. */
 public final class CreateListing {
+  private final Clock clock;
   private final ListingRepository listingRepository;
   private final OutboxRepository outboxRepository;
-  private final TimeSource timeSource;
   private final TransactionRunner transactionRunner;
 
   public CreateListing(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
-      TimeSource timeSource,
+      Clock clock,
       TransactionRunner transactionRunner) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
-    this.timeSource = timeSource;
+    this.clock = clock;
     this.transactionRunner = transactionRunner;
   }
 
-  /**
-   * Saves a version-one listing followed by its snapshot event inside one transaction callback.
-   *
-   * @param command semantically valid input, validated by the entrypoint before conversion
-   * @return the created listing after the transaction commits successfully
-   */
+  /** Inserts listing and initial event atomically using one application-clock timestamp. */
   public Result execute(Command command) {
     return transactionRunner.execute(() -> {
-      var now = timeSource.now();
+      var now = clock.instant();
       var listing =
           new Listing(
               randomUUID(),

@@ -7,13 +7,13 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
 import com.onurkayabasi.domain.ListingStatus;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
@@ -30,10 +30,10 @@ final class CreateListingTest {
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
 
+  @Mock private Clock clock;
   @InjectMocks private CreateListing createListing;
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
-  @Mock private TimeSource timeSource;
   @Mock private TransactionRunner transactionRunner;
 
   @ParameterizedTest
@@ -43,7 +43,7 @@ final class CreateListingTest {
     var command = command(currencyCode);
     when(transactionRunner.execute(any()))
         .thenAnswer(invocation -> invocation.<Supplier<CreateListing.Result>>getArgument(0).get());
-    when(timeSource.now()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP);
 
     // when
     var actual = createListing.execute(command);
@@ -63,9 +63,9 @@ final class CreateListingTest {
             TIMESTAMP);
     assertThat(actual).isEqualTo(new CreateListing.Result(expected));
     assertThat(actual.listing().id()).isNotNull();
-    var order = inOrder(transactionRunner, timeSource, listingRepository, outboxRepository);
+    var order = inOrder(transactionRunner, clock, listingRepository, outboxRepository);
     order.verify(transactionRunner).execute(any());
-    order.verify(timeSource).now();
+    order.verify(clock).instant();
     order.verify(listingRepository).insert(expected);
     order
         .verify(outboxRepository)
@@ -75,7 +75,7 @@ final class CreateListingTest {
               assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expected));
               return true;
             }));
-    verifyNoMoreInteractions(transactionRunner, timeSource, listingRepository, outboxRepository);
+    verifyNoMoreInteractions(transactionRunner, clock, listingRepository, outboxRepository);
   }
 
   private static CreateListing.Command command(String currencyCode) {

@@ -87,14 +87,14 @@ interfaces alone do not provide locking or rollback.
 `CreateListing.execute(Command)` creates an `AVAILABLE` listing at version `1`.
 The command carries the authenticated seller identity and validated listing fields;
 the result contains the committed listing snapshot. Inside one transaction callback,
-the flow reads time, generates a listing ID, inserts through `ListingRepository.insert`,
+the flow reads the configured clock, generates a listing ID, inserts through `ListingRepository.insert`,
 then inserts a `ListingChangedEvent` with a separate generated event ID through
 `OutboxRepository.insert`. The creation, update and event occurrence timestamps share that
 time read. Prices and currencies pass through unchanged. Any failure propagates to
 the transaction boundary; the result is returned only after successful commit.
 The outbox adapter will store `listing-changed.v1` as the event contract for routing.
 These ports and the use case live under `com.onurkayabasi.listingservice` and reuse
-the existing domain and transaction/time types. Infrastructure and HTTP wiring
+the existing domain and transaction types. Infrastructure and HTTP wiring
 remain later tasks.
 
 `ReadListing.execute(Command)` retrieves the authoritative listing through
@@ -239,15 +239,14 @@ against PostgreSQL in T22. The current flow tests verify the interface contract
 and transaction boundaries without a database.
 
 Spring registers one `Clock.systemUTC()` bean through `ClockConfiguration`.
-`ExpireReservations`, `ReserveListing`, `UpdateListing`, `CancelReservation` and
-`CompleteSale` receive this clock by constructor injection and read `clock.instant()`
+`CreateListing`, `ExpireReservations`, `ReserveListing`, `UpdateListing`,
+`CancelReservation` and `CompleteSale` receive this clock by constructor injection and read `clock.instant()`
 when they need current time. The expiration batch requires a transaction to retain
 its claimed locks and commit all changes together. Expiry decisions use fresh clock
 reads after the listing locks are acquired. Tests supply controllable clocks to
 check expiry boundaries and call order. Each application instance uses its own
 system time; synchronized server clocks are assumed, and small clock differences
 are accepted.
-The legacy `TimeSource` remains only in `CreateListing` for a later migration.
 `Reservation.hasExpiredAt(now)` returns true at or after `expiresAt`, regardless
 of persisted status; flows must also check status and caller authorization.
 

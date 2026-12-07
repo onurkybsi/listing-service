@@ -93,6 +93,10 @@ These ports and the use case live under `com.onurkayabasi.listingservice` and re
 the existing domain and transaction/time types. Infrastructure and HTTP wiring
 remain later tasks.
 
+`ReadListing.execute(Command)` retrieves the authoritative listing through
+`ListingRepository.findBy(id)`, including reserved or sold listings. Missing
+listings raise `NotFoundException`; reads do not lock or change state.
+
 `TimeSource.now()` supplies authoritative time inside that transaction. For an
 existing listing, acquire its lock before reading time and rechecking reservation
 state. The PostgreSQL adapter must read current wall-clock time on the same

@@ -60,7 +60,7 @@ ordering here. Real locking and rollback guarantees are verified during integrat
 
 - [x] **T05 — Create listings.** Introduce repository/outbox interfaces as needed;
   save the listing and its initial event within one transaction boundary.
-- [ ] **T06 — Read listings.** Retrieve authoritative details through the repository
+- [x] **T06 — Read listings.** Retrieve authoritative details through the repository
   interface and handle missing listings.
 - [ ] **T07 — Update listings.** Request a listing lock, verify seller/availability,
   update editable fields, increment version and append an event atomically.

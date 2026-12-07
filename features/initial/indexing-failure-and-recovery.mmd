@@ -23,12 +23,12 @@ sequenceDiagram
         Consumer->>K: Commit processed offset
     else Permanent failure
         ES-->>Consumer: Invalid document or mapping error
-        Consumer->>D: Publish failed event and error
+        Consumer->>D: Publish failed event, error and original topic
         D-->>Consumer: Acknowledge durable publication
         Consumer->>K: Commit processed offset
         Note over Operator,D: Alert operator for investigation
         Operator->>D: Inspect failed event
-        Operator->>Consumer: Request replay after correction
+        Operator->>Consumer: Request replay after correction with original topic contract
         Consumer->>ES: Reapply document with external listing version
         ES-->>Consumer: Applied or already superseded
     end

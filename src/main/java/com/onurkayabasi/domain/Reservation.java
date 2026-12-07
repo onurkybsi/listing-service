@@ -1,0 +1,19 @@
+package com.onurkayabasi.domain;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * Immutable reservation snapshot. Input is validated at application entrypoints.
+ *
+ * @param expiresAt expiry boundary, at or after which the hold is no longer valid
+ */
+public record Reservation(
+        UUID id,
+        Instant createdAt,
+        UUID listingId,
+        UUID buyerId,
+        ReservationStatus status,
+        Instant reservedAt,
+        Instant expiresAt,
+        Instant updatedAt) {}

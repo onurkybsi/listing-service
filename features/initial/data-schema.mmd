@@ -9,7 +9,7 @@ erDiagram
         uuid seller_id
         text title
         text description
-        bigint price_minor
+        bigint price "Minor units of currency"
         text currency
         text status
         bigint version
@@ -32,7 +32,6 @@ erDiagram
         uuid aggregate_id FK
         text aggregate_type
         bigint aggregate_version
-        text event_type
-        integer schema_version
+        text event_type "Versioned contract for topic routing"
         jsonb payload
     }

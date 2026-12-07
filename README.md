@@ -44,4 +44,28 @@ java -jar build/libs/listing-service-es-0.0.1-SNAPSHOT.jar
 The bootstrap logs `Started ListingServiceApplication` and exits normally because
 no HTTP server or background worker has been added yet.
 
+Domain records assume semantically valid input; entrypoints validate DTOs with
+Jakarta Bean Validation before conversion, without repeating validation in the
+records. The entrypoint adapters will be added in later tasks. Listing, search
+projection and event payload `price` values use the currency's minor unit (for
+example cents for EUR or yen for JPY).
+
+`ListingChangedEvent` carries an event ID, occurrence time and a
+dedicated `Payload` record nested in the same file. The payload contains the
+listing's `id`, `version`, `title`, `description`, `price`, `currency` and `status`,
+including unavailable states so indexing can replace stale availability. It covers
+the full search document while allowing the event contract to evolve independently
+of both `Listing` and `ListingSearchProjection`.
+Adapters derive the outbox aggregate ID and version, Kafka key and indexing version
+from the payload's `id` and `version`.
+The event factory uses the listing's `updatedAt` as `occurredAt`. Both mapping
+factories copy the minor-unit price and currency without conversion or rounding.
+
+Compatible event contract changes stay in the same Kafka topic. Breaking changes
+use a new topic, for example `listing-changed.v2`. The outbox's `event_type` retains
+the versioned contract used for topic routing. Dead-letter records and replay must
+preserve the original topic to identify the contract. The event has no schema
+version field; the payload's `version` tracks listing revisions for stale-update
+protection.
+
 The implementation plan and architecture diagrams are in [features/initial](features/initial/TASKS.md).

@@ -36,14 +36,19 @@ details, library versions and tuning choices for implementation.
   available. External identities; no accounts, payments or waiting lists.
 - **Reliability:** PostgreSQL owns state. Every listing change and its append-only
   outbox event commit together. Search is eventually consistent.
+- **Event contracts:** compatible changes stay in the same topic; breaking changes
+  use a new topic. Store the versioned contract in the outbox's `event_type` for
+  topic routing, and preserve the original topic in dead-letter records and replay.
+  Events carry no schema version field; listing versions protect against stale updates.
 
 ## 1. Foundation
 
 - [x] **T01 — Bootstrap the application.** Set up Java 27, Gradle and Spring Boot;
   verify it builds and starts without external services.
 - [x] **T02 — Configure Spotless.** Add formatting commands and build-time checks.
-- [ ] **T03 — Define domain and event types.** Model listings, reservations and
-  states, plus an event carrying identity, listing version and full search projection.
+- [x] **T03 — Define domain and event types.** Model listings, reservations and
+  states, plus an event carrying event identity and a dedicated payload containing
+  listing identity, listing version and the full search document.
 - [ ] **T04 — Define transaction and time boundaries.** Make atomic operations and
   expiry decisions expressible without database or Spring implementations.
 
@@ -76,7 +81,8 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   interface; distinguish applied, duplicate/older, retryable and permanent outcomes.
 - [ ] **T15 — Define failure and replay flows.** Express retry/dead-letter handling
   and replay through interfaces. Require durable failure recording before an event
-  can be considered handled; leave Kafka acknowledgment to its adapter.
+  can be considered handled; preserve original topic/contract identity for replay
+  and leave Kafka acknowledgment to its adapter.
 - [ ] **T16 — Define index rebuild orchestration.** Express authoritative backfill,
   concurrent-change capture and safe cutover through interfaces, without implementing
   PostgreSQL scans, Kafka subscriptions or Elasticsearch alias operations yet.
@@ -101,7 +107,8 @@ reuse the application flows rather than duplicating business rules.
 - [ ] **T23 — Add Kafka to Compose.** Use single-node KRaft mode, persistent storage,
   and initialization for event and dead-letter topics.
 - [ ] **T24 — Add Debezium/Kafka Connect.** Automate outbox connector registration,
-  key events by listing ID, and verify commit-only delivery and restart recovery.
+  route by the stored versioned event contract and key events by listing ID. Verify
+  commit-only delivery and restart recovery.
 - [ ] **T25 — Add Elasticsearch and its mapping.** Configure Compose persistence,
   health checks and index initialization supporting prefix/fuzzy queries.
 - [ ] **T26 — Implement Elasticsearch adapters.** Implement search and versioned

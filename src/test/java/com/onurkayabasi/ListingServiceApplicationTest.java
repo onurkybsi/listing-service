@@ -1,7 +1,9 @@
 package com.onurkayabasi;
 
+import static java.time.Clock.systemUTC;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +21,8 @@ final class ListingServiceApplicationTest {
     var actual = context.isActive();
 
     // then
+    var expected = systemUTC();
     assertThat(actual).isTrue();
+    assertThat(context.getBean(Clock.class)).isEqualTo(expected);
   }
 }

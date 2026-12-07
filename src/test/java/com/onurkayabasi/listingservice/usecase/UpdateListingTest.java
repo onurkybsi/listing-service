@@ -10,16 +10,19 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
 import com.onurkayabasi.domain.ListingStatus;
+import com.onurkayabasi.domain.Reservation;
+import com.onurkayabasi.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.exception.ConflictException;
 import com.onurkayabasi.listingservice.exception.ForbiddenException;
 import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
+import com.onurkayabasi.listingservice.port.ReservationRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Optional;
@@ -41,9 +44,10 @@ final class UpdateListingTest {
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
 
+  @Mock private Clock clock;
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
-  @Mock private TimeSource timeSource;
+  @Mock private ReservationRepository reservationRepository;
   @Mock private TransactionRunner transactionRunner;
   @InjectMocks private UpdateListing updateListing;
 
@@ -61,7 +65,7 @@ final class UpdateListingTest {
     var command = command(currencyCode);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.AVAILABLE, 7)));
-    when(timeSource.now()).thenReturn(TIMESTAMP.plusSeconds(120));
+    when(clock.instant()).thenReturn(TIMESTAMP.plusSeconds(120));
 
     // when
     var actual = updateListing.execute(command);
@@ -80,20 +84,91 @@ final class UpdateListingTest {
             ListingStatus.AVAILABLE,
             TIMESTAMP.plusSeconds(120));
     assertThat(actual).isEqualTo(new UpdateListing.Result(expected));
-    var order = inOrder(transactionRunner, listingRepository, timeSource, outboxRepository);
+    var order = inOrder(transactionRunner, listingRepository, clock, outboxRepository);
     order.verify(transactionRunner).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
-    order.verify(timeSource).now();
+    order.verify(clock).instant();
     order.verify(listingRepository).update(expected);
     order
         .verify(outboxRepository)
         .insert(
             argThat(event -> {
               assertThat(event.id()).isNotNull().isNotEqualTo(LISTING_ID);
-              assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expected));
-              return true;
+              return event.equals(ListingChangedEvent.from(event.id(), expected));
             }));
-    verifyNoMoreInteractions(transactionRunner, listingRepository, timeSource, outboxRepository);
+    verifyNoMoreInteractions(transactionRunner, listingRepository, clock, outboxRepository);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0, 1})
+  void should_ExpireReservationAndUpdateListing_When_SellerEditsAfterExpiry(long nanosAfterExpiry) {
+    // given
+    var command = command("JPY");
+    var previous = reservation();
+    var now = previous.expiresAt().plusNanos(nanosAfterExpiry);
+    when(listingRepository.findByForUpdate(any()))
+        .thenReturn(Optional.of(listing(ListingStatus.RESERVED, 7)));
+    when(clock.instant()).thenReturn(now);
+    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(previous));
+
+    // when
+    var actual = updateListing.execute(command);
+
+    // then
+    var expected =
+        new Listing(
+            LISTING_ID,
+            SELLER_ID,
+            TIMESTAMP,
+            9,
+            "Updated bicycle",
+            "New description",
+            4_000_000_001L,
+            Currency.getInstance("JPY"),
+            ListingStatus.AVAILABLE,
+            now);
+    var expectedReleased =
+        new Listing(
+            LISTING_ID,
+            SELLER_ID,
+            TIMESTAMP,
+            8,
+            "Bicycle",
+            "Used once",
+            12345,
+            Currency.getInstance("EUR"),
+            ListingStatus.AVAILABLE,
+            now);
+    var expectedExpired =
+        new Reservation(
+            previous.id(),
+            previous.createdAt(),
+            LISTING_ID,
+            previous.buyerId(),
+            ReservationStatus.EXPIRED,
+            previous.reservedAt(),
+            previous.expiresAt(),
+            now);
+    assertThat(actual).isEqualTo(new UpdateListing.Result(expected));
+    var order =
+        inOrder(
+            transactionRunner, listingRepository, clock, reservationRepository, outboxRepository);
+    order.verify(transactionRunner).execute(any());
+    order.verify(listingRepository).findByForUpdate(LISTING_ID);
+    order.verify(clock).instant();
+    order.verify(reservationRepository).findActiveBy(LISTING_ID);
+    order.verify(reservationRepository).update(expectedExpired);
+    order.verify(listingRepository).update(expectedReleased);
+    order
+        .verify(outboxRepository)
+        .insert(
+            argThat(event -> event.equals(ListingChangedEvent.from(event.id(), expectedReleased))));
+    order.verify(listingRepository).update(expected);
+    order
+        .verify(outboxRepository)
+        .insert(argThat(event -> event.equals(ListingChangedEvent.from(event.id(), expected))));
+    verifyNoMoreInteractions(
+        transactionRunner, listingRepository, clock, reservationRepository, outboxRepository);
   }
 
   @Test
@@ -111,7 +186,7 @@ final class UpdateListingTest {
         .hasMessage("Listing not found: " + LISTING_ID);
     verify(listingRepository).findByForUpdate(LISTING_ID);
     verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(timeSource, outboxRepository);
+    verifyNoInteractions(clock, outboxRepository);
   }
 
   @ParameterizedTest
@@ -137,28 +212,81 @@ final class UpdateListingTest {
         .hasMessage("Only the seller can update listing: " + LISTING_ID);
     verify(listingRepository).findByForUpdate(LISTING_ID);
     verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(timeSource, outboxRepository);
+    verifyNoInteractions(clock, outboxRepository);
   }
 
-  @ParameterizedTest
-  @EnumSource(
-      value = ListingStatus.class,
-      names = {"RESERVED", "SOLD"})
-  void should_RejectUpdate_When_ListingIsUnavailable(ListingStatus status) {
+  @Test
+  void should_ReportInvalidState_When_ReservedListingHasNoActiveReservation() {
     // given
     var command = command("EUR");
-    when(listingRepository.findByForUpdate(any())).thenReturn(Optional.of(listing(status, 7)));
+    when(listingRepository.findByForUpdate(any()))
+        .thenReturn(Optional.of(listing(ListingStatus.RESERVED, 7)));
+    when(clock.instant()).thenReturn(TIMESTAMP.plusSeconds(120));
+    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.empty());
 
     // when
     var actual = catchThrowable(() -> updateListing.execute(command));
 
     // then
     assertThat(actual)
-        .isInstanceOf(ConflictException.class)
-        .hasMessage("Listing is not available: " + LISTING_ID);
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Reserved listing has no active reservation: " + LISTING_ID);
+    var order = inOrder(transactionRunner, listingRepository, clock, reservationRepository);
+    order.verify(transactionRunner).execute(any());
+    order.verify(listingRepository).findByForUpdate(LISTING_ID);
+    order.verify(clock).instant();
+    order.verify(reservationRepository).findActiveBy(LISTING_ID);
+    verifyNoMoreInteractions(transactionRunner, listingRepository, clock, reservationRepository);
+    verifyNoInteractions(outboxRepository);
+  }
+
+  @Test
+  void should_RejectUpdateWithoutWrites_When_ReservationIsUnexpired() {
+    // given
+    var command = command("EUR");
+    when(listingRepository.findByForUpdate(any()))
+        .thenReturn(Optional.of(listing(ListingStatus.RESERVED, 7)));
+    when(clock.instant()).thenReturn(TIMESTAMP.plusSeconds(120));
+    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation()));
+
+    // when
+    var actual = catchThrowable(() -> updateListing.execute(command));
+
+    // then
+    assertThat(actual).isInstanceOf(ConflictException.class);
+    verify(listingRepository).findByForUpdate(LISTING_ID);
+    verify(reservationRepository).findActiveBy(LISTING_ID);
+    verifyNoMoreInteractions(listingRepository, reservationRepository);
+    verifyNoInteractions(outboxRepository);
+  }
+
+  @Test
+  void should_RejectUpdate_When_ListingIsSold() {
+    // given
+    var command = command("EUR");
+    when(listingRepository.findByForUpdate(any()))
+        .thenReturn(Optional.of(listing(ListingStatus.SOLD, 7)));
+
+    // when
+    var actual = catchThrowable(() -> updateListing.execute(command));
+
+    // then
+    assertThat(actual).isInstanceOf(ConflictException.class);
     verify(listingRepository).findByForUpdate(LISTING_ID);
     verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(timeSource, outboxRepository);
+    verifyNoInteractions(clock, reservationRepository, outboxRepository);
+  }
+
+  private static Reservation reservation() {
+    return new Reservation(
+        UUID.fromString("00000000-0000-0000-0000-000000000003"),
+        TIMESTAMP,
+        LISTING_ID,
+        UUID.fromString("00000000-0000-0000-0000-000000000004"),
+        ReservationStatus.ACTIVE,
+        TIMESTAMP,
+        TIMESTAMP.plusSeconds(900),
+        TIMESTAMP);
   }
 
   private static UpdateListing.Command command(String currencyCode) {

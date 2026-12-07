@@ -2,7 +2,6 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
@@ -14,43 +13,55 @@ import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 public final class CancelReservation {
+  private final Clock clock;
   private final ListingRepository listingRepository;
   private final OutboxRepository outboxRepository;
+  private final ReservationExpiration reservationExpiration;
   private final ReservationRepository reservationRepository;
-  private final TimeSource timeSource;
   private final TransactionRunner transactionRunner;
 
   CancelReservation(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
       ReservationRepository reservationRepository,
-      TimeSource timeSource,
+      Clock clock,
       TransactionRunner transactionRunner) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
+    this.reservationExpiration =
+        new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
     this.reservationRepository = reservationRepository;
-    this.timeSource = timeSource;
+    this.clock = clock;
     this.transactionRunner = transactionRunner;
   }
 
+  /** A matching expired hold is released and committed before an expiry conflict is raised. */
   public Result execute(Command command) {
-    return transactionRunner.execute(() -> {
-      var listing = lockReservedListing(command);
-      var reservation = findReservation(listing);
-      ensureCurrentBuyer(command, reservation);
-      var now = timeSource.now();
-      ensureCancellable(reservation, now);
-      var updatedListing = listing.release(now);
-      var cancelled = reservation.cancel(now);
-      reservationRepository.update(cancelled);
-      listingRepository.update(updatedListing);
-      outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updatedListing));
-      return new Result(cancelled);
-    });
+    @Nullable Result result =
+        transactionRunner.execute(() -> {
+          var listing = lockReservedListing(command);
+          var reservation = findReservation(command, listing);
+          var now = clock.instant();
+          if (reservationExpiration.expireIfNecessary(listing, reservation, now)) {
+            return null;
+          }
+          var updatedListing = listing.release(now);
+          var cancelled = reservation.cancel(now);
+          reservationRepository.update(cancelled);
+          listingRepository.update(updatedListing);
+          outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updatedListing));
+          return new Result(cancelled);
+        });
+    // Reject only after expiry writes commit; throwing inside the callback would roll them back.
+    if (result == null) {
+      throw new ConflictException("Reservation has expired: " + command.reservationId());
+    }
+    return result;
   }
 
   private Listing lockReservedListing(Command command) {
@@ -64,27 +75,21 @@ public final class CancelReservation {
     return listing;
   }
 
-  private Reservation findReservation(Listing listing) {
-    return reservationRepository
-        .findActiveBy(listing.id())
-        .orElseThrow(() ->
-            new IllegalStateException(
-                "Reserved listing has no active reservation: " + listing.id()));
-  }
-
-  private static void ensureCurrentBuyer(Command command, Reservation reservation) {
+  private Reservation findReservation(Command command, Listing listing) {
+    var reservation =
+        reservationRepository
+            .findActiveBy(listing.id())
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "Reserved listing has no active reservation: " + listing.id()));
     if (!reservation.id().equals(command.reservationId())) {
-      throw new NotFoundException("Active reservation not found: " + command.reservationId());
+      throw new ConflictException(
+          "Reservation does not match the active reservation: " + command.reservationId());
     }
     if (!reservation.buyerId().equals(command.buyerId())) {
       throw new ForbiddenException("Only the buyer can cancel reservation: " + reservation.id());
     }
-  }
-
-  private static void ensureCancellable(Reservation reservation, Instant now) {
-    if (reservation.hasExpiredAt(now)) {
-      throw new ConflictException("Reservation has expired: " + reservation.id());
-    }
+    return reservation;
   }
 
   /** Buyer identity comes from the authenticated caller; both IDs identify the targeted hold. */

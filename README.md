@@ -1,7 +1,10 @@
 # Listing service
 
 Java 27 and Spring Boot application. This bootstrap starts without PostgreSQL,
-Kafka or Elasticsearch. Service adapters and the HTTP API will be added in later tasks.
+Kafka or Elasticsearch. Application flows through T11 are implemented against
+interfaces; database, HTTP, Kafka and search adapters remain later tasks.
+Autocomplete (T12) is not implemented yet. The architecture diagrams describe the
+target system, including those planned integrations.
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
 required; the wrapper downloads its pinned distribution on first use.
@@ -24,9 +27,8 @@ Check formatting without changing files:
 ./gradlew spotlessCheck
 ```
 
-Use spaces with a default indentation size of two. The local VS Code workspace
-settings disable indentation detection so existing file contents do not override
-that default.
+Use spaces with a default indentation size of two. Local VS Code settings are
+ignored by Git; configure your editor to match the formatter.
 
 Spotless formats Java sources with google-java-format's two-space Google style,
 including import cleanup, and Gradle Kotlin scripts with ktfmt's Google style.
@@ -47,7 +49,8 @@ java -jar build/libs/listing-service-es-0.0.1-SNAPSHOT.jar
 ```
 
 The bootstrap logs `Started ListingServiceApplication` and exits normally because
-no HTTP server or background worker has been added yet.
+no HTTP server or background scheduler is wired yet. The expiration use case is
+implemented, but it does not run automatically.
 
 Domain records assume semantically valid input; entrypoints validate DTOs with
 Jakarta Bean Validation before conversion, without repeating validation in the
@@ -76,7 +79,8 @@ protection.
 Application flows use `TransactionRunner.execute` to keep repository changes and
 outbox inserts in one atomic operation. Its synchronous callback runs once; its
 result is returned after commit, and failures propagate with rollback on callback
-failure. Callbacks must not contain nontransactional side effects or nested
+failure. Callback results may be null; a null result still commits successfully.
+Callbacks must not contain nontransactional side effects or nested
 transaction-boundary calls. Database implementations arrive in T21; these
 interfaces alone do not provide locking or rollback.
 
@@ -98,20 +102,22 @@ remain later tasks.
 listings raise `NotFoundException`; reads do not lock or change state.
 
 `UpdateListing.execute(Command)` locks through `ListingRepository.findByForUpdate(id)`
-inside one transaction, then checks seller ownership and `AVAILABLE` status.
-Missing listings, other callers and unavailable listings raise
-`NotFoundException`, `ForbiddenException` and
-`ConflictException`, respectively. After those checks, the flow reads
-time and replaces title, description, minor-unit price and currency, preserving
-identity, seller, creation time and status. It increments the version (rejecting
-overflow), sets `updatedAt`, calls `ListingRepository.update`, and inserts a fresh
+inside one transaction and verifies seller ownership. A status switch delegates
+available, reserved and sold paths to separate private methods. Sold listings
+are rejected before reading the clock.
+It reads post-lock time and releases any expired active hold before requiring
+`AVAILABLE` status. Missing listings, other callers and unavailable listings raise
+`NotFoundException`, `ForbiddenException` and `ConflictException`, respectively.
+The flow replaces title, description, minor-unit price and currency, preserving
+identity, seller and creation time. It increments the version with overflow
+protection, sets `updatedAt`, calls `ListingRepository.update`, and inserts a
 snapshot event through `OutboxRepository.insert` before returning after commit.
-Releasing expired reservations during incoming operations is added in T11;
-currently persisted `RESERVED` listings are rejected by updates.
+Expiry release and the edit each increment the version and emit an event, in the
+same transaction with the same time read. An unexpired hold still blocks edits.
 Application exceptions carry descriptive messages without protocol-specific error
 representations; entrypoints will map them to their protocol when implemented.
 
-`ReserveListing.execute(Command)` locks the listing, reads authoritative time,
+`ReserveListing.execute(Command)` locks the listing, reads application-clock time,
 and creates an `ACTIVE` reservation with a 15-minute hold when the listing is
 `AVAILABLE`. The authenticated buyer identity comes from the entrypoint. In one
 transaction it inserts through `ReservationRepository.insert`, changes the listing
@@ -123,12 +129,13 @@ Missing listings raise `NotFoundException`; unavailable listings raise
 For a `RESERVED` listing, `ReservationRepository.findActiveBy(listingId)` returns its
 persisted `ACTIVE` hold, including one whose expiry has passed. A retry by that
 hold's buyer strictly before expiry returns the original reservation without
-extending it, changing the listing or inserting another event. Other buyers and
-retries at or after expiry raise `ConflictException`. A `RESERVED` listing without
-an active hold violates the state invariant and raises `IllegalStateException`.
-The flow switches on listing status and delegates creation, retries and sold-listing
-rejection to separate private methods. T11 will add release of expired holds before
-reservation decisions.
+extending it, changing the listing or inserting another event. Other buyers are
+rejected while the hold is unexpired. At or after expiry, the old hold is marked
+`EXPIRED` and the listing is released before creating a new hold for either buyer.
+Release and reservation each advance the listing version and emit an event, all
+in the same transaction. A `RESERVED` listing without an active hold violates the
+state invariant and raises `IllegalStateException`. The flow switches on listing
+status and delegates creation, retries and sold-listing rejection to private methods.
 The repository interface requires the caller to hold the listing lock in the
 same transaction; real locking, rollback and uniqueness enforcement arrive with
 the persistence adapters and database integration tests.
@@ -136,9 +143,9 @@ the persistence adapters and database integration tests.
 `CancelReservation.execute(Command)` targets a reservation ID and listing ID,
 with buyer identity supplied by the authenticated entrypoint. In one transaction
 it locks the listing, requires `RESERVED` status, reads its current `ACTIVE` hold,
-and checks the requested reservation ID and buyer before reading authoritative
-time and requiring the hold to be unexpired. A stale reservation ID raises
-`NotFoundException`, even when the newer hold belongs to the same buyer; an
+and checks the requested reservation ID and buyer before reading the application
+clock and requiring the hold to be unexpired. A stale reservation ID raises
+`ConflictException`, even when the newer hold belongs to the same buyer; an
 incorrect buyer raises `ForbiddenException`. Listings that are not reserved and
 holds at or after expiry raise `ConflictException`. A missing listing raises
 `NotFoundException`; a reserved listing without an active hold raises
@@ -148,16 +155,17 @@ Successful cancellation updates the hold to `CANCELLED`, changes the listing to
 `AVAILABLE` at its next version, and inserts a snapshot event atomically. Both
 updated timestamps and the event occurrence time use the same post-lock time;
 the hold's original creation, reservation and expiry times remain unchanged.
-The result contains the cancelled reservation after commit. Rejected requests
-perform no writes and cannot release a newer hold. Expired-hold release remains
-part of T11.
+The result contains the cancelled reservation after commit. A matching, authorized
+request at or after expiry returns `null` from the transaction callback after
+expiry writes. Once cleanup commits, the flow raises `ConflictException`.
+Stale IDs and incorrect buyers perform no writes and cannot release a newer hold.
 
 `Listing.reserve(now)` transitions `AVAILABLE` to `RESERVED`, and
 `Listing.release(now)` transitions `RESERVED` to `AVAILABLE`. Each returns a new
 snapshot with an incremented version and `updatedAt` set to the supplied time,
 preserving all other fields. Invalid source states raise `IllegalStateException`;
 version overflow raises `ArithmeticException`. Reservation and cancellation flows
-use these methods after their business checks and supply authoritative post-lock
+use these methods after their business checks and supply application-clock post-lock
 time. Transaction, authorization, expiry and event persistence remain in the flows.
 
 `Reservation.cancel(now)` transitions an `ACTIVE` hold to `CANCELLED` and sets
@@ -166,16 +174,20 @@ Other source statuses raise `IllegalStateException`. The cancellation flow check
 buyer authorization and expiry before calling this method, and persists the new
 snapshot together with the released listing and event.
 
-`CompleteSale.execute(Command)` targets a reservation ID and listing ID, with
-seller identity supplied by the authenticated entrypoint. In one transaction it
-locks the listing, verifies seller ownership before `RESERVED` status, reads its
-current `ACTIVE` hold through `ReservationRepository.findActiveBy(listingId)`,
-and checks the requested reservation ID. Only then does it read authoritative
-time and require the hold to be strictly unexpired. Missing listings or stale
-reservation IDs raise `NotFoundException`, other callers raise
-`ForbiddenException`, and unreserved listings or expired holds raise
-`ConflictException`. A reserved listing without an active hold raises
-`IllegalStateException`. Rejected requests perform no writes.
+`CompleteSale.execute(Command)` is assumed to be triggered by consumption of a
+Payment Service topic confirming completed payment for a reservation. The command
+contains only reservation and listing IDs; it carries no seller identity and the
+flow performs no seller authorization check. The future consumer supplies a
+validated confirmation; payment processing remains external. The consumer and
+its transport behavior are deferred to T27 and are not implemented here.
+
+In one transaction, the flow locks the listing, requires `RESERVED` status, reads
+its current `ACTIVE` hold through `ReservationRepository.findActiveBy(listingId)`,
+and checks the confirmed reservation ID. Only then does it read the application
+clock and require the hold to be strictly unexpired. Missing listings raise
+`NotFoundException`; stale payment confirmations, unreserved listings and expired
+holds raise `ConflictException`. A reserved listing without an active hold raises
+`IllegalStateException`. Stale IDs and unreserved listings perform no writes.
 
 Successful completion uses `Listing.sell(now)` to create a `SOLD` revision and
 `Reservation.complete(now)` to create a `COMPLETED` snapshot. These methods require
@@ -185,12 +197,57 @@ other listing fields and original hold times and identities are preserved. The
 flow updates the reservation and listing, then inserts the listing snapshot event,
 all in the same transaction. Both updated timestamps and event occurrence time
 share the post-lock time. The result contains the completed reservation after
-commit. Completion at or after expiry fails; shared expiry handling arrives in T11.
+commit. For a matching payment confirmation processed at or after expiry, the
+hold is instead expired and released. The transaction callback returns `null`
+for that outcome,
+and `ConflictException` is raised only after cleanup commits. This prevents a
+rejected completion from rolling back expiry release.
 
-`TimeSource.now()` supplies authoritative time inside that transaction. For an
-existing listing, acquire its lock before reading time and rechecking reservation
-state. The PostgreSQL adapter must read current wall-clock time on the same
-connection, rather than transaction-start time, since lock waits can cross expiry.
+`Reservation.expire(now)` transitions an `ACTIVE` hold to `EXPIRED`, preserving
+its identities and original hold times. Other source states raise
+`IllegalStateException`; the application checks the expiry boundary before calling
+it. The shared `ReservationExpiration` helper runs within the caller's transaction
+under the listing lock. At or after expiry it updates the hold, releases the
+listing through `Listing.release(now)`, and inserts the release snapshot event.
+The helper returns `true` after expiry writes and `false` before expiry without
+writes. Reserve and update flows reconstruct the released snapshot through the
+pure `Listing.release(now)` transition to continue from its next version; this
+adds no persistence operations. Cancel and completion flows use the boolean to
+report expiry after commit. All callers supply post-lock time.
+
+`ExpireReservations.execute(Command)` processes a validated positive batch limit
+without a scheduler. One transaction claims and processes the whole bounded batch.
+`ReservationRepository.findExpiredForUpdateSkipLocked(expiresAtUpperBound, limit)`
+claims up to that many reserved listings with expired active holds, considering
+expiry then listing ID order and skipping listing rows locked by other workers.
+The adapter must acquire listing locks first and then read each locked listing
+and its current active reservation into `ExpiringReservation`. It must not return
+pre-lock reservation snapshots or release the locks before the caller's
+transaction ends. Missing or no-longer-reserved listings are omitted; a reserved
+listing without an active hold is an invariant failure.
+
+The processor reads fresh application-clock time for each returned reservation,
+rechecks expiry, and uses the shared helper to write state and event changes.
+A newer unexpired hold is left unchanged. The batch uses sequential `forEach`
+iteration and ignores the helper's per-item return value. The result reports the
+number of processed reservations, including any left unchanged. Selection, all
+writes and outbox inserts commit together; any failure propagates and rolls back the entire batch. Other workers can claim
+unlocked listings without waiting for this batch's row locks. Scheduling is added
+in T28. The locking query is implemented with the persistence adapters in T20;
+competing workers, fresh post-lock snapshots and whole-batch rollback are verified
+against PostgreSQL in T22. The current flow tests verify the interface contract
+and transaction boundaries without a database.
+
+Spring registers one `Clock.systemUTC()` bean through `ClockConfiguration`.
+`ExpireReservations`, `ReserveListing`, `UpdateListing`, `CancelReservation` and
+`CompleteSale` receive this clock by constructor injection and read `clock.instant()`
+when they need current time. The expiration batch requires a transaction to retain
+its claimed locks and commit all changes together. Expiry decisions use fresh clock
+reads after the listing locks are acquired. Tests supply controllable clocks to
+check expiry boundaries and call order. Each application instance uses its own
+system time; synchronized server clocks are assumed, and small clock differences
+are accepted.
+The legacy `TimeSource` remains only in `CreateListing` for a later migration.
 `Reservation.hasExpiredAt(now)` returns true at or after `expiresAt`, regardless
 of persisted status; flows must also check status and caller authorization.
 

@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
@@ -18,11 +17,11 @@ import com.onurkayabasi.domain.ListingStatus;
 import com.onurkayabasi.domain.Reservation;
 import com.onurkayabasi.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.exception.ConflictException;
-import com.onurkayabasi.listingservice.exception.ForbiddenException;
 import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Optional;
@@ -44,35 +43,38 @@ final class CompleteSaleTest {
   private static final UUID LISTING_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID OTHER_RESERVATION_ID =
       UUID.fromString("00000000-0000-0000-0000-000000000003");
-  private static final UUID OTHER_SELLER_ID =
-      UUID.fromString("00000000-0000-0000-0000-000000000004");
   private static final UUID RESERVATION_ID =
       UUID.fromString("00000000-0000-0000-0000-000000000005");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000006");
   private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
 
+  @Mock private Clock clock;
+  private boolean committed;
   @InjectMocks private CompleteSale completeSale;
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
   @Mock private ReservationRepository reservationRepository;
-  @Mock private TimeSource timeSource;
   @Mock private TransactionRunner transactionRunner;
 
   @BeforeEach
   void setUp() {
     when(transactionRunner.execute(any()))
-        .thenAnswer(invocation -> invocation.<Supplier<CompleteSale.Result>>getArgument(0).get());
+        .thenAnswer(invocation -> {
+          var result = invocation.<Supplier<?>>getArgument(0).get();
+          committed = true;
+          return result;
+        });
   }
 
   @ParameterizedTest
   @ValueSource(longs = {600_000_000_000L, 1L})
-  void should_CompleteHoldAndSellListingAtomically_When_SellerCompletesBeforeExpiry(
+  void should_CompleteReservationAndSellListingAtomically_When_PaymentIsConfirmedBeforeExpiry(
       long nanosBeforeExpiry) {
     // given
     var command = command();
     var now = reservation().expiresAt().minusNanos(nanosBeforeExpiry);
-    stubCurrentHold();
-    when(timeSource.now()).thenReturn(now);
+    stubCurrentReservation();
+    when(clock.instant()).thenReturn(now);
 
     // when
     var actual = completeSale.execute(command);
@@ -103,15 +105,11 @@ final class CompleteSaleTest {
     assertThat(actual).isEqualTo(new CompleteSale.Result(expected));
     var order =
         inOrder(
-            transactionRunner,
-            listingRepository,
-            reservationRepository,
-            timeSource,
-            outboxRepository);
+            transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
     order.verify(transactionRunner).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
-    order.verify(timeSource).now();
+    order.verify(clock).instant();
     order.verify(reservationRepository).update(expected);
     order.verify(listingRepository).update(expectedListing);
     order
@@ -126,7 +124,7 @@ final class CompleteSaleTest {
               return true;
             }));
     verifyNoMoreInteractions(
-        transactionRunner, listingRepository, reservationRepository, timeSource, outboxRepository);
+        transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
   }
 
   @Test
@@ -144,26 +142,7 @@ final class CompleteSaleTest {
         .hasMessage("Listing not found: " + LISTING_ID);
     verify(listingRepository).findByForUpdate(LISTING_ID);
     verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(reservationRepository, timeSource, outboxRepository);
-  }
-
-  @ParameterizedTest
-  @EnumSource(ListingStatus.class)
-  void should_RejectCompletionBeforeCheckingStatus_When_CallerIsNotSeller(ListingStatus status) {
-    // given
-    var command = new CompleteSale.Command(RESERVATION_ID, LISTING_ID, OTHER_SELLER_ID);
-    when(listingRepository.findByForUpdate(any())).thenReturn(Optional.of(listing(status)));
-
-    // when
-    var actual = catchThrowable(() -> completeSale.execute(command));
-
-    // then
-    assertThat(actual)
-        .isInstanceOf(ForbiddenException.class)
-        .hasMessage("Only the seller can complete sale for listing: " + LISTING_ID);
-    verify(listingRepository).findByForUpdate(LISTING_ID);
-    verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(reservationRepository, timeSource, outboxRepository);
+    verifyNoInteractions(reservationRepository, clock, outboxRepository);
   }
 
   @ParameterizedTest
@@ -184,11 +163,11 @@ final class CompleteSaleTest {
         .hasMessage("Listing is not reserved: " + LISTING_ID);
     verify(listingRepository).findByForUpdate(LISTING_ID);
     verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(reservationRepository, timeSource, outboxRepository);
+    verifyNoInteractions(reservationRepository, clock, outboxRepository);
   }
 
   @Test
-  void should_ReportInvalidState_When_ReservedListingHasNoActiveHold() {
+  void should_ReportInvalidState_When_ReservedListingHasNoActiveReservation() {
     // given
     var command = command();
     when(listingRepository.findByForUpdate(any()))
@@ -202,34 +181,15 @@ final class CompleteSaleTest {
     assertThat(actual)
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Reserved listing has no active reservation: " + LISTING_ID);
-    verifyCurrentHoldRead();
-    verifyNoInteractions(timeSource, outboxRepository);
+    verifyCurrentReservationRead();
+    verifyNoInteractions(clock, outboxRepository);
   }
 
   @Test
-  void should_PreserveCurrentHold_When_CompletionTargetsAnOlderReservation() {
+  void should_PreserveCurrentReservation_When_PaymentConfirmationTargetsAnOlderReservation() {
     // given
-    var command = new CompleteSale.Command(OTHER_RESERVATION_ID, LISTING_ID, SELLER_ID);
-    stubCurrentHold();
-
-    // when
-    var actual = catchThrowable(() -> completeSale.execute(command));
-
-    // then
-    assertThat(actual)
-        .isInstanceOf(NotFoundException.class)
-        .hasMessage("Active reservation not found: " + OTHER_RESERVATION_ID);
-    verifyCurrentHoldRead();
-    verifyNoInteractions(timeSource, outboxRepository);
-  }
-
-  @ParameterizedTest
-  @ValueSource(longs = {0, 1})
-  void should_RejectCompletionWithoutWrites_When_HoldHasExpired(long nanosAfterExpiry) {
-    // given
-    var command = command();
-    stubCurrentHold();
-    when(timeSource.now()).thenReturn(reservation().expiresAt().plusNanos(nanosAfterExpiry));
+    var command = new CompleteSale.Command(OTHER_RESERVATION_ID, LISTING_ID);
+    stubCurrentReservation();
 
     // when
     var actual = catchThrowable(() -> completeSale.execute(command));
@@ -237,15 +197,86 @@ final class CompleteSaleTest {
     // then
     assertThat(actual)
         .isInstanceOf(ConflictException.class)
+        .hasMessage("Reservation does not match the active reservation: " + OTHER_RESERVATION_ID);
+    verifyCurrentReservationRead();
+    verifyNoInteractions(clock, outboxRepository);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0, 1})
+  void should_RejectCompletionAfterExpiryCommits_When_ReservationHasExpired(long nanosAfterExpiry) {
+    // given
+    var command = command();
+    var reservation = reservation();
+    var now = reservation.expiresAt().plusNanos(nanosAfterExpiry);
+    stubCurrentReservation();
+    when(clock.instant()).thenReturn(now);
+
+    // when
+    var actual = catchThrowable(() -> completeSale.execute(command));
+
+    // then
+    var expected =
+        new Reservation(
+            RESERVATION_ID,
+            TIMESTAMP.minusSeconds(300),
+            LISTING_ID,
+            BUYER_ID,
+            ReservationStatus.EXPIRED,
+            TIMESTAMP.minusSeconds(300),
+            TIMESTAMP.plusSeconds(600),
+            now);
+    var expectedListing =
+        new Listing(
+            LISTING_ID,
+            SELLER_ID,
+            TIMESTAMP.minusSeconds(3600),
+            8,
+            "Bicycle",
+            "Used once",
+            12345,
+            Currency.getInstance("EUR"),
+            ListingStatus.AVAILABLE,
+            now);
+    assertThat(actual)
+        .isInstanceOf(ConflictException.class)
         .hasMessage("Reservation has expired: " + RESERVATION_ID);
-    verifyCurrentHoldRead();
-    verify(timeSource).now();
-    verifyNoMoreInteractions(timeSource);
-    verifyNoInteractions(outboxRepository);
+    assertThat(committed).isTrue();
+    var order =
+        inOrder(
+            transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
+    order.verify(transactionRunner).execute(any());
+    order.verify(listingRepository).findByForUpdate(LISTING_ID);
+    order.verify(reservationRepository).findActiveBy(LISTING_ID);
+    order.verify(clock).instant();
+    order.verify(reservationRepository).update(expected);
+    order.verify(listingRepository).update(expectedListing);
+    order
+        .verify(outboxRepository)
+        .insert(
+            argThat(event -> {
+              assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expectedListing));
+              return true;
+            }));
+    verifyNoMoreInteractions(
+        transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
+  }
+
+  private void stubCurrentReservation() {
+    when(listingRepository.findByForUpdate(any()))
+        .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
+    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation()));
+  }
+
+  private void verifyCurrentReservationRead() {
+    var order = inOrder(listingRepository, reservationRepository);
+    order.verify(listingRepository).findByForUpdate(LISTING_ID);
+    order.verify(reservationRepository).findActiveBy(LISTING_ID);
+    verifyNoMoreInteractions(listingRepository, reservationRepository);
   }
 
   private static CompleteSale.Command command() {
-    return new CompleteSale.Command(RESERVATION_ID, LISTING_ID, SELLER_ID);
+    return new CompleteSale.Command(RESERVATION_ID, LISTING_ID);
   }
 
   private static Listing listing(ListingStatus status) {
@@ -272,18 +303,5 @@ final class CompleteSaleTest {
         TIMESTAMP.minusSeconds(300),
         TIMESTAMP.plusSeconds(600),
         TIMESTAMP.minusSeconds(300));
-  }
-
-  private void stubCurrentHold() {
-    when(listingRepository.findByForUpdate(any()))
-        .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
-    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation()));
-  }
-
-  private void verifyCurrentHoldRead() {
-    var order = inOrder(listingRepository, reservationRepository);
-    order.verify(listingRepository).findByForUpdate(LISTING_ID);
-    order.verify(reservationRepository).findActiveBy(LISTING_ID);
-    verifyNoMoreInteractions(listingRepository, reservationRepository);
   }
 }

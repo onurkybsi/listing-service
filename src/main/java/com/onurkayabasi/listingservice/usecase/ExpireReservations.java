@@ -1,0 +1,42 @@
+package com.onurkayabasi.listingservice.usecase;
+
+import com.onurkayabasi.application.TransactionRunner;
+import com.onurkayabasi.listingservice.port.ListingRepository;
+import com.onurkayabasi.listingservice.port.OutboxRepository;
+import com.onurkayabasi.listingservice.port.ReservationRepository;
+import java.time.Clock;
+
+public final class ExpireReservations {
+  private final Clock clock;
+  private final ReservationExpiration reservationExpiration;
+  private final ReservationRepository reservationRepository;
+  private final TransactionRunner transactionRunner;
+
+  ExpireReservations(
+      ListingRepository listingRepository,
+      OutboxRepository outboxRepository,
+      ReservationRepository reservationRepository,
+      Clock clock,
+      TransactionRunner transactionRunner) {
+    this.reservationExpiration =
+        new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
+    this.reservationRepository = reservationRepository;
+    this.clock = clock;
+    this.transactionRunner = transactionRunner;
+  }
+
+  public Result execute(Command command) {
+    return transactionRunner.execute(() -> {
+      var expiring =
+          reservationRepository.findExpiredForUpdateSkipLocked(clock.instant(), command.limit());
+      expiring.forEach(e ->
+          reservationExpiration.expireIfNecessary(e.listing(), e.reservation(), clock.instant()));
+      return new Result(expiring.size());
+    });
+  }
+
+  /** The entrypoint supplies a validated positive batch limit. */
+  public record Command(int limit) {}
+
+  public record Result(int processed) {}
+}

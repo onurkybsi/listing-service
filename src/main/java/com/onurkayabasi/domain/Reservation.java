@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Immutable reservation snapshot. Input is validated at application entrypoints. Status transitions
- * return a new snapshot without changing the original.
+ * Immutable reservation snapshot with entrypoint-validated input. Transitions change only status
+ * and updatedAt in a new snapshot.
  *
  * @param expiresAt expiry boundary, at or after which the hold is no longer valid
  */
@@ -18,20 +18,12 @@ public record Reservation(
     Instant reservedAt,
     Instant expiresAt,
     Instant updatedAt) {
-  /**
-   * Determines whether the hold's expiry boundary has been reached, independently of its status.
-   *
-   * @param now authoritative current time read after acquiring the listing lock
-   * @return true at or after {@link #expiresAt()}; false strictly before it
-   */
+  /** Checks inclusive expiry regardless of status; callers supply post-lock time. */
   public boolean hasExpiredAt(Instant now) {
     return !now.isBefore(expiresAt);
   }
 
-  /**
-   * Returns an ACTIVE hold as CANCELLED with the supplied update time, preserving its original
-   * timestamps and identities. The caller checks authorization and expiry before this transition.
-   */
+  /** Cancels an ACTIVE hold at {@code now}; the caller checks authorization and expiry. */
   public Reservation cancel(Instant now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot cancel reservation with status " + status);
@@ -40,15 +32,21 @@ public record Reservation(
         id, createdAt, listingId, buyerId, ReservationStatus.CANCELLED, reservedAt, expiresAt, now);
   }
 
-  /**
-   * Returns an ACTIVE hold as COMPLETED with the supplied update time, preserving its original
-   * timestamps and identities. The caller checks authorization and expiry before this transition.
-   */
+  /** Completes an ACTIVE hold at {@code now}; the caller checks payment confirmation and expiry. */
   public Reservation complete(Instant now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot complete reservation with status " + status);
     }
     return new Reservation(
         id, createdAt, listingId, buyerId, ReservationStatus.COMPLETED, reservedAt, expiresAt, now);
+  }
+
+  /** Expires an ACTIVE hold at {@code now}; the caller verifies the expiry boundary. */
+  public Reservation expire(Instant now) {
+    if (status != ReservationStatus.ACTIVE) {
+      throw new IllegalStateException("Cannot expire reservation with status " + status);
+    }
+    return new Reservation(
+        id, createdAt, listingId, buyerId, ReservationStatus.EXPIRED, reservedAt, expiresAt, now);
   }
 }

@@ -1,6 +1,7 @@
 package com.onurkayabasi.application;
 
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /** Executes application work atomically without exposing infrastructure transaction APIs. */
 public interface TransactionRunner {
@@ -14,8 +15,8 @@ public interface TransactionRunner {
    * callback implicitly. Callers must keep nontransactional side effects outside the callback and
    * must not nest calls to this boundary.
    *
-   * @param work application operation, returning a non-null result
+   * @param work application operation, whose result may be null
    * @return the committed operation's result
    */
-  <T> T execute(Supplier<T> work);
+  <T extends @Nullable Object> T execute(Supplier<T> work);
 }

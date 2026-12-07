@@ -17,19 +17,23 @@ sequenceDiagram
   opt Existing listing
     API->>DB: Lock listing via ListingRepository.findByForUpdate(id)
     Note over API,DB: Missing listing raises NotFoundException
+    API->>API: Verify seller and reject SOLD before reading time or changing state
+    Note over API,DB: Wrong seller raises ForbiddenException, SOLD raises ConflictException
   end
 
-  API->>DB: Read current wall-clock time through TimeSource after any lock wait
+  API->>API: Read time after any lock wait
+  Note over API,DB: UpdateListing uses configured Clock.instant: CreateListing retains TimeSource pending migration
 
   opt Existing listing
-    API->>DB: Recheck reservation expiry, seller and availability
-    Note over API,DB: UpdateListing checks seller then AVAILABLE; expired-hold release arrives in T11
-    Note over API,DB: Other callers raise ForbiddenException; unavailable listings raise ConflictException
+    API->>DB: Recheck reservation expiry and availability
+    Note over API,DB: ReservationExpiration releases an expired hold and inserts its event before the edit in the same transaction
+    Note over API,DB: An unexpired reservation raises ConflictException without writes
   end
 
   API->>DB: Save listing with new version
   Note over API,DB: CreateListing uses ListingRepository.insert: new ID, AVAILABLE, version 1, equal createdAt/updatedAt
-  Note over API,DB: UpdateListing uses ListingRepository.update: replace editable fields, increment version, preserve identity/seller/createdAt/status
+  Note over API,DB: UpdateListing replaces editable fields and increments version, preserving identity/seller/createdAt
+  Note over API,DB: Update requires AVAILABLE status after any expiry release
   API->>DB: Insert outbox event with dedicated payload covering full search document
   Note over API,DB: OutboxRepository.insert stores a separate event ID and listing-changed.v1 contract
   Note over API,DB: ListingChangedEvent carries event ID, occurrence time and nested Payload
@@ -41,7 +45,7 @@ sequenceDiagram
 
   CDC->>DB: Read committed outbox insert
   CDC->>K: Publish event keyed by listing ID
-  Note over CDC,K: Compatible changes stay in the topic; breaking changes use a new topic
+  Note over CDC,K: Compatible changes stay in the topic: breaking changes use a new topic
   K->>Consumer: Deliver event
   Consumer->>ES: Apply document using listing ID and external version
   ES-->>Consumer: Applied or already superseded

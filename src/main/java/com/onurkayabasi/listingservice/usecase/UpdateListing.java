@@ -2,69 +2,99 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingStatus;
 import com.onurkayabasi.listingservice.exception.ConflictException;
 import com.onurkayabasi.listingservice.exception.ForbiddenException;
 import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
+import com.onurkayabasi.listingservice.port.ReservationRepository;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
 
 public final class UpdateListing {
+  private final Clock clock;
   private final ListingRepository listingRepository;
   private final OutboxRepository outboxRepository;
-  private final TimeSource timeSource;
+  private final ReservationExpiration reservationExpiration;
+  private final ReservationRepository reservationRepository;
   private final TransactionRunner transactionRunner;
 
   UpdateListing(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
-      TimeSource timeSource,
+      ReservationRepository reservationRepository,
+      Clock clock,
       TransactionRunner transactionRunner) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
-    this.timeSource = timeSource;
+    this.reservationExpiration =
+        new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
+    this.reservationRepository = reservationRepository;
+    this.clock = clock;
     this.transactionRunner = transactionRunner;
   }
 
   public Result execute(Command command) {
     return transactionRunner.execute(() -> {
-      var listing =
-          listingRepository
-              .findByForUpdate(command.id())
-              .orElseThrow(() -> new NotFoundException("Listing not found: " + command.id()));
-      ensureUpdateable(command, listing);
-      var now = timeSource.now();
-      var updated =
-          new Listing(
-              listing.id(),
-              listing.sellerId(),
-              listing.createdAt(),
-              Math.incrementExact(listing.version()),
-              command.title(),
-              command.description(),
-              command.price(),
-              command.currency(),
-              listing.status(),
-              now);
-      listingRepository.update(updated);
-      outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated));
-      return new Result(updated);
+      var listing = lockListing(command);
+      return switch (listing.status()) {
+        case AVAILABLE -> updateAvailable(command, listing, clock.instant());
+        case RESERVED -> updateReserved(command, listing);
+        case SOLD -> rejectSold(listing);
+      };
     });
   }
 
-  private static void ensureUpdateable(Command command, Listing listing) {
+  private Listing lockListing(Command command) {
+    var listing =
+        listingRepository
+            .findByForUpdate(command.id())
+            .orElseThrow(() -> new NotFoundException("Listing not found: " + command.id()));
     if (!listing.sellerId().equals(command.sellerId())) {
       throw new ForbiddenException("Only the seller can update listing: " + listing.id());
     }
-    if (listing.status() != ListingStatus.AVAILABLE) {
+    return listing;
+  }
+
+  private Result updateAvailable(Command command, Listing listing, Instant now) {
+    var updated =
+        new Listing(
+            listing.id(),
+            listing.sellerId(),
+            listing.createdAt(),
+            Math.incrementExact(listing.version()),
+            command.title(),
+            command.description(),
+            command.price(),
+            command.currency(),
+            listing.status(),
+            now);
+    listingRepository.update(updated);
+    outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated));
+    return new Result(updated);
+  }
+
+  private Result updateReserved(Command command, Listing listing) {
+    var now = clock.instant();
+    var reservation =
+        reservationRepository
+            .findActiveBy(listing.id())
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "Reserved listing has no active reservation: " + listing.id()));
+    if (!reservationExpiration.expireIfNecessary(listing, reservation, now)) {
       throw new ConflictException("Listing is not available: " + listing.id());
     }
+    return updateAvailable(command, listing.release(now), now);
+  }
+
+  private static Result rejectSold(Listing listing) {
+    throw new ConflictException("Listing is not available: " + listing.id());
   }
 
   /**

@@ -17,7 +17,12 @@ details, library versions and tuning choices for implementation.
 
 ## Essentials
 
-- **Stack:** Java 27, Gradle wrapper, Spring Boot, Spotless and **jOOQ for PostgreSQL**.
+- **Stack:** Java 27, Gradle wrapper, Spring Boot, Spotless, **Flyway migrations**
+  and **jOOQ for PostgreSQL**.
+- **Schema ownership:** versioned Flyway SQL migrations are the source of truth for
+  the database schema. Generate jOOQ classes from a clean PostgreSQL database after
+  applying those migrations; keep generation reproducible without a running
+  application or access to a shared database.
 - **Flow-first design:** domain models and application flows use plain Java and
   interfaces. Introduce each interface when needed; avoid speculative abstractions.
 - **Persistence boundary:** a flow may call `ListingRepository.findByForUpdate`
@@ -26,14 +31,16 @@ details, library versions and tuning choices for implementation.
 - **Transport boundary:** implement event handling without `@KafkaListener`, Kafka
   records or offset APIs. Add a thin Kafka adapter later. Keep Spring transaction,
   scheduling and HTTP concerns outside application flows as well.
-- **Keep it lean:** one application contains the HTTP API, consumer and expiration
+- **Keep it lean:** one application contains the HTTP API, consumers and expiration
   worker. Add libraries only when needed and follow the supplied Java/test conventions.
   Generated jOOQ types stay inside persistence adapters.
 - **Local setup:** Compose runs the application, PostgreSQL, Kafka, Elasticsearch
   and Debezium/Kafka Connect, using simple single-node services and persistent volumes.
 - **Business rules:** one item per listing; only one active reservation; 15-minute
-  holds; buyer cancellation; seller completion before expiry; owner edits only while
-  available. External identities; no accounts, payments or waiting lists.
+  holds; buyer cancellation; completion after Payment Service confirmation for a
+  current unexpired hold; owner edits only while available. Payment processing is
+  external; this service only reacts to confirmations. External identities; no
+  accounts or waiting lists.
 - **Reliability:** PostgreSQL owns state. Every listing change and its append-only
   outbox event commit together. Search is eventually consistent.
 - **Event contracts:** compatible changes stay in the same topic; breaking changes
@@ -68,11 +75,16 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   retries and reservation creation through interfaces; keep state and event atomic.
 - [x] **T09 — Cancel reservations.** Verify the buyer and release the listing without
   affecting another buyer's current hold.
-- [x] **T10 — Complete sales.** Verify the seller and unexpired hold before marking
-  the reservation completed and listing sold.
-- [ ] **T11 — Expire holds.** Implement expiry and candidate processing without a
-  scheduler. Reuse expiry handling in incoming operations so delayed cleanup cannot
-  block availability.
+- [x] **T10 — Complete sales.** Assume a Payment Service topic confirmation triggers
+  the flow with reservation and listing IDs. Verify the current unexpired hold,
+  then atomically mark the reservation completed and listing sold and append its
+  event. No seller identity is required; the topic consumer is deferred to T27.
+- [x] **T11 — Expire reservations.** Process a bounded skip-locked batch in one
+  transaction without a scheduler. Lock listings before reading current active
+  reservations, and recheck expiry with the configured application clock after
+  locking. Reuse expiry writes in incoming operations so delayed cleanup cannot
+  block availability. Cancellation and completion report expiry after cleanup
+  commits. Batch failures roll back all changes; real guarantees are tested in T22.
 - [ ] **T12 — Implement autocomplete.** Validate and bound requests; ask a search
   interface for available listings matching title prefixes, without typo correction.
 - [ ] **T13 — Implement fuzzy search.** Use the search interface for available
@@ -92,18 +104,34 @@ ordering here. Real locking and rollback guarantees are verified during integrat
 Add dependencies only as their adapters are implemented. Keep adapters thin and
 reuse the application flows rather than duplicating business rules.
 
-- [ ] **T17 — Add HTTP adapters.** Expose listing/reservation operations and separate
-  autocomplete/search endpoints, with caller identity, validation and consistent errors.
+- [ ] **T17 — Add HTTP adapters.** Expose listing create/read/update, reservation
+  create/cancel and separate autocomplete/search endpoints, with caller identity,
+  validation and consistent errors. Sale completion is triggered by payment
+  confirmation consumption in T27.
 - [ ] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
   logical replication support for Debezium.
-- [ ] **T19 — Add database migrations.** Create the ERD tables and constraints,
-  including one active reservation per listing and no outbox `updated_at`.
-- [ ] **T20 — Implement jOOQ repositories.** Configure schema-based code generation
-  and implement the listing, reservation and outbox interfaces, including row locking.
-- [ ] **T21 — Wire transaction and time adapters.** Ensure jOOQ repository and outbox
-  operations share one transaction and expiry uses database time after locking.
+- [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under
+  `src/main/resources/db/migration` for the ERD tables and constraints, including
+  one active reservation per listing. Place `created_at` and `updated_at` immediately
+  after each primary key, with no `updated_at` on the append-only outbox. Configure
+  Flyway to apply migrations before database adapters are used, and verify migration
+  application and validation against a clean PostgreSQL database.
+- [ ] **T20 — Generate jOOQ classes and implement repositories.** Add a repeatable
+  Gradle workflow that provisions an isolated PostgreSQL database, applies the Flyway
+  migrations from T19, and generates jOOQ classes from the resulting schema before
+  Java compilation. Use the same migrations for runtime and code generation; write
+  generated sources under the build directory and exclude them from manual edits
+  and Spotless formatting. Verify generation from a clean checkout, then implement
+  the listing, reservation and outbox interfaces, including row locking and
+  skip-locked expiration claims that lock listings before reading current holds.
+- [ ] **T21 — Wire transaction adapters.** Ensure jOOQ repository and outbox
+  operations share one transaction and expiry reads the configured application
+  clock after locking. Migrate listing creation from the remaining legacy
+  `TimeSource` to the configured `Clock`.
 - [ ] **T22 — Verify database guarantees.** Test rollback, competing reservations and
-  cancellation/completion/expiry races using real PostgreSQL connections.
+  cancellation/completion/expiry races using real PostgreSQL connections. Verify
+  disjoint skip-locked expiry batches, fresh post-lock reservation snapshots and
+  whole-batch rollback when a later expiration fails.
 - [ ] **T23 — Add Kafka to Compose.** Use single-node KRaft mode, persistent storage,
   and initialization for event and dead-letter topics.
 - [ ] **T24 — Add Debezium/Kafka Connect.** Automate outbox connector registration,
@@ -116,9 +144,13 @@ reuse the application flows rather than duplicating business rules.
   overwriting newer documents. Choose a client library where it adds value; a custom
   HTTP client is not required. Keep client types behind the adapters and bound
   request time and concurrent work.
-- [ ] **T27 — Add the Kafka listener adapter.** Delegate to the plain Java handler;
-  implement retries, durable dead-letter publication and safe offset acknowledgment.
-  Verify crash/rebalance recovery and duplicate/out-of-order delivery.
+- [ ] **T27 — Add Kafka listener adapters.** Delegate listing changes to the plain
+  Java indexing handler and Payment Service payment-completion confirmations to
+  `CompleteSale` using reservation and listing IDs. Validate incoming contracts at
+  the entrypoint. Implement retries, durable dead-letter publication and safe
+  offset acknowledgment. Verify crash/rebalance recovery, duplicate/out-of-order
+  delivery and confirmations for expired or superseded holds. The payment consumer
+  is assumed by T10 and remains unimplemented until this task.
 - [ ] **T28 — Wire background and operator adapters.** Add expiration scheduling,
   dead-letter replay and index rebuild commands. Verify rebuilds during concurrent
   writes and expose enough logging to diagnose stalled processing.
@@ -149,4 +181,6 @@ reuse the application flows rather than duplicating business rules.
 - Capacity target: **50,000 total requests/second**, **80% autocomplete / 20% fuzzy
   search**, **10 million listings**, **p95 <=100 ms**, **p99 <=250 ms**. Report actual
   results; local Compose alone does not demonstrate this capacity.
+- Flyway migrations define the schema, and a clean build can generate jOOQ classes
+  from an isolated PostgreSQL database migrated with those same files.
 - Formatting and relevant tests pass; no unused dependencies remain.

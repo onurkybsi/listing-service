@@ -8,7 +8,7 @@ public enum ReservationStatus {
   /** The hold has not been closed; its expiry still determines whether it is valid. */
   ACTIVE,
   CANCELLED,
-  /** The seller completed the sale before the hold expired. */
+  /** The sale completed following payment confirmation before hold expiry. */
   COMPLETED,
   EXPIRED
 }

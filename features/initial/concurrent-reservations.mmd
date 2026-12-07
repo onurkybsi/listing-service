@@ -10,36 +10,38 @@ sequenceDiagram
   API->>DB: Transaction A begins and locks listing
   API->>DB: Transaction B begins and requests same lock
   Note over DB: Transaction B waits
-  Note over API,DB: Each TransactionRunner callback reads TimeSource.now after acquiring its lock
-  Note over API,DB: ReserveListing uses ListingRepository.findByForUpdate; missing listing raises NotFoundException
+  Note over API,DB: Each TransactionRunner callback reads Clock.instant after acquiring its lock
+  Note over API,DB: ReserveListing uses ListingRepository.findByForUpdate: missing listing raises NotFoundException
 
   opt Same buyer retries an unexpired hold on a RESERVED listing
     API->>DB: Read ACTIVE hold through ReservationRepository.findActiveBy(listingId)
     Note over API,DB: Missing hold on RESERVED listing violates the invariant and raises IllegalStateException
-    API-->>A: Return original reservation without extending expiry or writing state/events
+    API->>DB: Commit retry transaction without writes
+    API-->>A: Return original reservation without extending expiry
   end
-  Note over API,DB: A retry returns immediately; the creation path below runs only for a new hold
+  Note over API,DB: A retry returns immediately: the creation path below runs only for a new hold
 
   opt Existing active reservation has expired
-    Note over API,DB: Expired-hold release is added in T11; T08 rejects expired holds
+    Note over API,DB: ReservationExpiration rechecks the hold with the post-lock time
     API->>DB: A expires old reservation and releases listing
-    API->>DB: A increments listing version and inserts outbox event
+    API->>DB: A increments listing version and inserts release outbox event
+    Note over API,DB: Release and the new hold commit together: their events carry consecutive listing versions
   end
 
   API->>DB: A verifies listing is available
   API->>DB: A inserts ACTIVE reservation expiring in 15 minutes
   Note over API,DB: ReservationRepository.insert uses the post-lock time for createdAt, reservedAt and updatedAt
   API->>DB: A marks listing RESERVED and increments version
-  Note over API,DB: Listing.reserve(now) returns a new revision and sets updatedAt; original snapshot is unchanged
+  Note over API,DB: Listing.reserve(now) returns a new revision and sets updatedAt: original snapshot is unchanged
   API->>DB: A inserts outbox event
   API->>DB: Commit transaction A
   API-->>A: Reservation confirmed with expiry
 
   Note over DB: Transaction B acquires lock
-  API->>DB: B reads current wall-clock time and rechecks reservation expiry
+  API->>DB: B reads current application-clock time and rechecks reservation expiry
   API->>DB: B reads RESERVED state
   API->>DB: Roll back transaction B
-  Note over API,DB: ReserveListing raises ConflictException; the HTTP entrypoint will map the error
+  Note over API,DB: ReserveListing raises ConflictException: the HTTP entrypoint will map the error
   API-->>B: 409 Conflict
 
   Note over DB: Partial unique index permits at most one ACTIVE reservation per listing

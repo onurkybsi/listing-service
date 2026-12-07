@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
@@ -23,6 +22,7 @@ import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Optional;
@@ -52,29 +52,33 @@ final class CancelReservationTest {
   private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
 
   @InjectMocks private CancelReservation cancelReservation;
+  @Mock private Clock clock;
+  private boolean committed;
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
   @Mock private ReservationRepository reservationRepository;
-  @Mock private TimeSource timeSource;
   @Mock private TransactionRunner transactionRunner;
 
   @BeforeEach
   void setUp() {
     when(transactionRunner.execute(any()))
-        .thenAnswer(
-            invocation -> invocation.<Supplier<CancelReservation.Result>>getArgument(0).get());
+        .thenAnswer(invocation -> {
+          var result = invocation.<Supplier<?>>getArgument(0).get();
+          committed = true;
+          return result;
+        });
   }
 
   @ParameterizedTest
   @ValueSource(longs = {600_000_000_000L, 1L})
-  void should_CancelHoldAndReleaseListingAtomically_When_BuyerCancelsBeforeExpiry(
+  void should_CancelReservationAndReleaseListingAtomically_When_BuyerCancelsBeforeExpiry(
       long nanosBeforeExpiry) {
     // given
     var command = command();
     var reservation = reservation(BUYER_ID);
     var now = reservation.expiresAt().minusNanos(nanosBeforeExpiry);
-    stubCurrentHold(reservation);
-    when(timeSource.now()).thenReturn(now);
+    stubCurrentReservation(reservation);
+    when(clock.instant()).thenReturn(now);
 
     // when
     var actual = cancelReservation.execute(command);
@@ -105,15 +109,11 @@ final class CancelReservationTest {
     assertThat(actual).isEqualTo(new CancelReservation.Result(expected));
     var order =
         inOrder(
-            transactionRunner,
-            listingRepository,
-            reservationRepository,
-            timeSource,
-            outboxRepository);
+            transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
     order.verify(transactionRunner).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
-    order.verify(timeSource).now();
+    order.verify(clock).instant();
     order.verify(reservationRepository).update(expected);
     order.verify(listingRepository).update(expectedListing);
     order
@@ -128,7 +128,7 @@ final class CancelReservationTest {
               return true;
             }));
     verifyNoMoreInteractions(
-        transactionRunner, listingRepository, reservationRepository, timeSource, outboxRepository);
+        transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
   }
 
   @Test
@@ -146,7 +146,7 @@ final class CancelReservationTest {
         .hasMessage("Listing not found: " + LISTING_ID);
     verify(listingRepository).findByForUpdate(LISTING_ID);
     verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(reservationRepository, timeSource, outboxRepository);
+    verifyNoInteractions(reservationRepository, clock, outboxRepository);
   }
 
   @ParameterizedTest
@@ -167,11 +167,11 @@ final class CancelReservationTest {
         .hasMessage("Listing is not reserved: " + LISTING_ID);
     verify(listingRepository).findByForUpdate(LISTING_ID);
     verifyNoMoreInteractions(listingRepository);
-    verifyNoInteractions(reservationRepository, timeSource, outboxRepository);
+    verifyNoInteractions(reservationRepository, clock, outboxRepository);
   }
 
   @Test
-  void should_ReportInvalidState_When_ReservedListingHasNoActiveHold() {
+  void should_ReportInvalidState_When_ReservedListingHasNoActiveReservation() {
     // given
     var command = command();
     when(listingRepository.findByForUpdate(any()))
@@ -185,33 +185,34 @@ final class CancelReservationTest {
     assertThat(actual)
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Reserved listing has no active reservation: " + LISTING_ID);
-    verifyCurrentHoldRead();
-    verifyNoInteractions(timeSource, outboxRepository);
+    verifyCurrentReservationRead();
+    verifyNoInteractions(clock, outboxRepository);
   }
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void should_PreserveCurrentHold_When_CancellationTargetsAnOlderReservation(boolean sameBuyer) {
+  void should_PreserveCurrentReservation_When_CancellationTargetsAnOlderReservation(
+      boolean sameBuyer) {
     // given
     var command = new CancelReservation.Command(OTHER_RESERVATION_ID, LISTING_ID, BUYER_ID);
-    stubCurrentHold(reservation(sameBuyer ? BUYER_ID : OTHER_BUYER_ID));
+    stubCurrentReservation(reservation(sameBuyer ? BUYER_ID : OTHER_BUYER_ID));
 
     // when
     var actual = catchThrowable(() -> cancelReservation.execute(command));
 
     // then
     assertThat(actual)
-        .isInstanceOf(NotFoundException.class)
-        .hasMessage("Active reservation not found: " + OTHER_RESERVATION_ID);
-    verifyCurrentHoldRead();
-    verifyNoInteractions(timeSource, outboxRepository);
+        .isInstanceOf(ConflictException.class)
+        .hasMessage("Reservation does not match the active reservation: " + OTHER_RESERVATION_ID);
+    verifyCurrentReservationRead();
+    verifyNoInteractions(clock, outboxRepository);
   }
 
   @Test
   void should_RejectCancellation_When_CallerIsNotBuyer() {
     // given
     var command = new CancelReservation.Command(RESERVATION_ID, LISTING_ID, OTHER_BUYER_ID);
-    stubCurrentHold(reservation(BUYER_ID));
+    stubCurrentReservation(reservation(BUYER_ID));
 
     // when
     var actual = catchThrowable(() -> cancelReservation.execute(command));
@@ -220,39 +221,78 @@ final class CancelReservationTest {
     assertThat(actual)
         .isInstanceOf(ForbiddenException.class)
         .hasMessage("Only the buyer can cancel reservation: " + RESERVATION_ID);
-    verifyCurrentHoldRead();
-    verifyNoInteractions(timeSource, outboxRepository);
+    verifyCurrentReservationRead();
+    verifyNoInteractions(clock, outboxRepository);
   }
 
   @ParameterizedTest
   @ValueSource(longs = {0, 1})
-  void should_RejectCancellationWithoutWrites_When_HoldHasExpired(long nanosAfterExpiry) {
+  void should_RejectCancellationAfterExpiryCommits_When_ReservationHasExpired(
+      long nanosAfterExpiry) {
     // given
     var command = command();
     var reservation = reservation(BUYER_ID);
-    stubCurrentHold(reservation);
-    when(timeSource.now()).thenReturn(reservation.expiresAt().plusNanos(nanosAfterExpiry));
+    var now = reservation.expiresAt().plusNanos(nanosAfterExpiry);
+    stubCurrentReservation(reservation);
+    when(clock.instant()).thenReturn(now);
 
     // when
     var actual = catchThrowable(() -> cancelReservation.execute(command));
 
     // then
+    var expected =
+        new Reservation(
+            RESERVATION_ID,
+            TIMESTAMP.minusSeconds(300),
+            LISTING_ID,
+            BUYER_ID,
+            ReservationStatus.EXPIRED,
+            TIMESTAMP.minusSeconds(300),
+            TIMESTAMP.plusSeconds(600),
+            now);
+    var expectedListing =
+        new Listing(
+            LISTING_ID,
+            SELLER_ID,
+            TIMESTAMP.minusSeconds(3600),
+            8,
+            "Bicycle",
+            "Used once",
+            12345,
+            Currency.getInstance("EUR"),
+            ListingStatus.AVAILABLE,
+            now);
     assertThat(actual)
         .isInstanceOf(ConflictException.class)
         .hasMessage("Reservation has expired: " + RESERVATION_ID);
-    verifyCurrentHoldRead();
-    verify(timeSource).now();
-    verifyNoMoreInteractions(timeSource);
-    verifyNoInteractions(outboxRepository);
+    assertThat(committed).isTrue();
+    var order =
+        inOrder(
+            transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
+    order.verify(transactionRunner).execute(any());
+    order.verify(listingRepository).findByForUpdate(LISTING_ID);
+    order.verify(reservationRepository).findActiveBy(LISTING_ID);
+    order.verify(clock).instant();
+    order.verify(reservationRepository).update(expected);
+    order.verify(listingRepository).update(expectedListing);
+    order
+        .verify(outboxRepository)
+        .insert(
+            argThat(event -> {
+              assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expectedListing));
+              return true;
+            }));
+    verifyNoMoreInteractions(
+        transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
   }
 
-  private void stubCurrentHold(Reservation reservation) {
+  private void stubCurrentReservation(Reservation reservation) {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation));
   }
 
-  private void verifyCurrentHoldRead() {
+  private void verifyCurrentReservationRead() {
     var order = inOrder(listingRepository, reservationRepository);
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(reservationRepository).findActiveBy(LISTING_ID);

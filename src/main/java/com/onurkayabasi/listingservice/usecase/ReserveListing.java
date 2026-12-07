@@ -2,7 +2,6 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
@@ -13,6 +12,7 @@ import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -20,39 +20,44 @@ import java.util.UUID;
 public final class ReserveListing {
   private static final Duration HOLD_DURATION = Duration.ofMinutes(15);
 
+  private final Clock clock;
   private final ListingRepository listingRepository;
   private final OutboxRepository outboxRepository;
+  private final ReservationExpiration reservationExpiration;
   private final ReservationRepository reservationRepository;
-  private final TimeSource timeSource;
   private final TransactionRunner transactionRunner;
 
   ReserveListing(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
       ReservationRepository reservationRepository,
-      TimeSource timeSource,
+      Clock clock,
       TransactionRunner transactionRunner) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
+    this.reservationExpiration =
+        new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
     this.reservationRepository = reservationRepository;
-    this.timeSource = timeSource;
+    this.clock = clock;
     this.transactionRunner = transactionRunner;
   }
 
   public Result execute(Command command) {
     return transactionRunner.execute(() -> {
-      var listing =
-          listingRepository
-              .findByForUpdate(command.listingId())
-              .orElseThrow(
-                  () -> new NotFoundException("Listing not found: " + command.listingId()));
-      var now = timeSource.now();
+      var listing = lockListing(command);
+      var now = clock.instant();
       return switch (listing.status()) {
         case AVAILABLE -> reserveAvailable(command, listing, now);
         case RESERVED -> retryReserved(command, listing, now);
         case SOLD -> rejectSold(listing);
       };
     });
+  }
+
+  private Listing lockListing(Command command) {
+    return listingRepository
+        .findByForUpdate(command.listingId())
+        .orElseThrow(() -> new NotFoundException("Listing not found: " + command.listingId()));
   }
 
   private Result reserveAvailable(Command command, Listing listing, Instant now) {
@@ -80,7 +85,10 @@ public final class ReserveListing {
             .orElseThrow(() ->
                 new IllegalStateException(
                     "Reserved listing has no active reservation: " + listing.id()));
-    if (!reservation.buyerId().equals(command.buyerId()) || reservation.hasExpiredAt(now)) {
+    if (reservationExpiration.expireIfNecessary(listing, reservation, now)) {
+      return reserveAvailable(command, listing.release(now), now);
+    }
+    if (!reservation.buyerId().equals(command.buyerId())) {
       throw new ConflictException("Listing is not available: " + listing.id());
     }
     return new Result(reservation);

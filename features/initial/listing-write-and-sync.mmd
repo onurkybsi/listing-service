@@ -1,35 +1,35 @@
 sequenceDiagram
-    actor Seller
-    box Listing service
-        participant API as Listing API
-        participant Consumer as Kafka consumer
-    end
-    participant DB as PostgreSQL
-    participant CDC as Debezium
-    participant K as Kafka
-    participant ES as Elasticsearch
+  actor Seller
+  box Listing service
+    participant API as Listing API
+    participant Consumer as Kafka consumer
+  end
+  participant DB as PostgreSQL
+  participant CDC as Debezium
+  participant K as Kafka
+  participant ES as Elasticsearch
 
-    Seller->>API: Create or update listing
-    API->>API: Validate request DTO with Jakarta Bean Validation before model conversion
-    API->>DB: Begin transaction
+  Seller->>API: Create or update listing
+  API->>API: Validate request DTO with Jakarta Bean Validation before model conversion
+  API->>DB: Begin transaction
 
-    opt Existing listing
-        API->>DB: Lock listing and check seller and availability
-    end
+  opt Existing listing
+    API->>DB: Lock listing and check seller and availability
+  end
 
-    API->>DB: Save listing with new version
-    API->>DB: Insert outbox event with dedicated payload covering full search document
-    Note over API,DB: ListingChangedEvent carries event ID, occurrence time and nested Payload
-    Note over API,ES: Payload contains listing id/version, title, description, price in currency minor units, currency and status
-    Note over API,DB: Outbox aggregate ID/version are derived from payload id/version
-    Note over DB,K: Stored event_type identifies the versioned contract for topic routing
-    API->>DB: Commit
-    API-->>Seller: Success with listing ID and version
+  API->>DB: Save listing with new version
+  API->>DB: Insert outbox event with dedicated payload covering full search document
+  Note over API,DB: ListingChangedEvent carries event ID, occurrence time and nested Payload
+  Note over API,ES: Payload contains listing id/version, title, description, price in currency minor units, currency and status
+  Note over API,DB: Outbox aggregate ID/version are derived from payload id/version
+  Note over DB,K: Stored event_type identifies the versioned contract for topic routing
+  API->>DB: Commit
+  API-->>Seller: Success with listing ID and version
 
-    CDC->>DB: Read committed outbox insert
-    CDC->>K: Publish event keyed by listing ID
-    Note over CDC,K: Compatible changes stay in the topic; breaking changes use a new topic
-    K->>Consumer: Deliver event
-    Consumer->>ES: Apply document using listing ID and external version
-    ES-->>Consumer: Applied or already superseded
-    Consumer->>K: Commit processed offset
+  CDC->>DB: Read committed outbox insert
+  CDC->>K: Publish event keyed by listing ID
+  Note over CDC,K: Compatible changes stay in the topic; breaking changes use a new topic
+  K->>Consumer: Deliver event
+  Consumer->>ES: Apply document using listing ID and external version
+  ES-->>Consumer: Applied or already superseded
+  Consumer->>K: Commit processed offset

@@ -9,11 +9,11 @@ import java.util.UUID;
  * @param expiresAt expiry boundary, at or after which the hold is no longer valid
  */
 public record Reservation(
-        UUID id,
-        Instant createdAt,
-        UUID listingId,
-        UUID buyerId,
-        ReservationStatus status,
-        Instant reservedAt,
-        Instant expiresAt,
-        Instant updatedAt) {}
+    UUID id,
+    Instant createdAt,
+    UUID listingId,
+    UUID buyerId,
+    ReservationStatus status,
+    Instant reservedAt,
+    Instant expiresAt,
+    Instant updatedAt) {}

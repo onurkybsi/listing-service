@@ -1,37 +1,37 @@
 erDiagram
-    LISTING ||--o{ RESERVATION : has
-    LISTING ||--o{ OUTBOX_EVENT : produces
+  LISTING ||--o{ RESERVATION : has
+  LISTING ||--o{ OUTBOX_EVENT : produces
 
-    LISTING {
-        uuid id PK
-        timestamptz created_at
-        timestamptz updated_at
-        uuid seller_id
-        text title
-        text description
-        bigint price "Minor units of currency"
-        text currency
-        text status
-        bigint version
-    }
+  LISTING {
+    uuid id PK
+    timestamptz created_at
+    timestamptz updated_at
+    uuid seller_id
+    text title
+    text description
+    bigint price "Minor units of currency"
+    text currency
+    text status
+    bigint version
+  }
 
-    RESERVATION {
-        uuid id PK
-        timestamptz created_at
-        timestamptz updated_at
-        uuid listing_id FK
-        uuid buyer_id
-        text status
-        timestamptz reserved_at
-        timestamptz expires_at
-    }
+  RESERVATION {
+    uuid id PK
+    timestamptz created_at
+    timestamptz updated_at
+    uuid listing_id FK
+    uuid buyer_id
+    text status
+    timestamptz reserved_at
+    timestamptz expires_at
+  }
 
-    OUTBOX_EVENT {
-        uuid id PK
-        timestamptz created_at
-        uuid aggregate_id FK
-        text aggregate_type
-        bigint aggregate_version
-        text event_type "Versioned contract for topic routing"
-        jsonb payload
-    }
+  OUTBOX_EVENT {
+    uuid id PK
+    timestamptz created_at
+    uuid aggregate_id FK
+    text aggregate_type
+    bigint aggregate_version
+    text event_type "Versioned contract for topic routing"
+    jsonb payload
+  }

@@ -1,5 +1,6 @@
 [versions]
 google-java-format = "2.0.0"
+ktfmt = "0.65"
 spring-boot = "4.2.0"
 spotless = "8.12.0"
 

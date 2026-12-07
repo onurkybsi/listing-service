@@ -1,34 +1,34 @@
 sequenceDiagram
-    participant K as Kafka
-    box Listing service
-        participant Consumer as Kafka consumer
-    end
-    participant ES as Elasticsearch
-    participant D as Dead-letter topic
-    actor Operator
+  participant K as Kafka
+  box Listing service
+    participant Consumer as Kafka consumer
+  end
+  participant ES as Elasticsearch
+  participant D as Dead-letter topic
+  actor Operator
 
-    K->>Consumer: Deliver listing event
-    Consumer->>ES: Apply document with external listing version
+  K->>Consumer: Deliver listing event
+  Consumer->>ES: Apply document with external listing version
 
-    alt Success or verified duplicate or older version
-        ES-->>Consumer: Applied or external version conflict
-        Consumer->>K: Commit processed offset
-    else Temporary failure
-        ES-->>Consumer: Timeout or transient error
-        Note over Consumer: Keep failed and subsequent offsets uncommitted in this partition
-        loop Retry with backoff until success or superseded
-            Consumer->>ES: Retry versioned document
-            ES-->>Consumer: Result
-        end
-        Consumer->>K: Commit processed offset
-    else Permanent failure
-        ES-->>Consumer: Invalid document or mapping error
-        Consumer->>D: Publish failed event, error and original topic
-        D-->>Consumer: Acknowledge durable publication
-        Consumer->>K: Commit processed offset
-        Note over Operator,D: Alert operator for investigation
-        Operator->>D: Inspect failed event
-        Operator->>Consumer: Request replay after correction with original topic contract
-        Consumer->>ES: Reapply document with external listing version
-        ES-->>Consumer: Applied or already superseded
+  alt Success or verified duplicate or older version
+    ES-->>Consumer: Applied or external version conflict
+    Consumer->>K: Commit processed offset
+  else Temporary failure
+    ES-->>Consumer: Timeout or transient error
+    Note over Consumer: Keep failed and subsequent offsets uncommitted in this partition
+    loop Retry with backoff until success or superseded
+      Consumer->>ES: Retry versioned document
+      ES-->>Consumer: Result
     end
+    Consumer->>K: Commit processed offset
+  else Permanent failure
+    ES-->>Consumer: Invalid document or mapping error
+    Consumer->>D: Publish failed event, error and original topic
+    D-->>Consumer: Acknowledge durable publication
+    Consumer->>K: Commit processed offset
+    Note over Operator,D: Alert operator for investigation
+    Operator->>D: Inspect failed event
+    Operator->>Consumer: Request replay after correction with original topic contract
+    Consumer->>ES: Reapply document with external listing version
+    ES-->>Consumer: Applied or already superseded
+  end

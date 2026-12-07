@@ -12,13 +12,13 @@ import java.util.UUID;
  *     JPY
  */
 public record Listing(
-        UUID id,
-        UUID sellerId,
-        Instant createdAt,
-        long version,
-        String title,
-        String description,
-        long price,
-        Currency currency,
-        ListingStatus status,
-        Instant updatedAt) {}
+    UUID id,
+    UUID sellerId,
+    Instant createdAt,
+    long version,
+    String title,
+    String description,
+    long price,
+    Currency currency,
+    ListingStatus status,
+    Instant updatedAt) {}

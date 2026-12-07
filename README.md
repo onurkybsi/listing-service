@@ -80,6 +80,19 @@ failure. Callbacks must not contain nontransactional side effects or nested
 transaction-boundary calls. Database implementations arrive in T21; these
 interfaces alone do not provide locking or rollback.
 
+`CreateListing.execute(Command)` creates an `AVAILABLE` listing at version `1`.
+The command carries the authenticated seller identity and validated listing fields;
+the result contains the committed listing snapshot. Inside one transaction callback,
+the flow reads time, generates a listing ID, inserts through `ListingRepository.insert`,
+then inserts a `ListingChangedEvent` with a separate generated event ID through
+`OutboxRepository.insert`. The creation, update and event occurrence timestamps share that
+time read. Prices and currencies pass through unchanged. Any failure propagates to
+the transaction boundary; the result is returned only after successful commit.
+The outbox adapter will store `listing-changed.v1` as the event contract for routing.
+These ports and the use case live under `com.onurkayabasi.listingservice` and reuse
+the existing domain and transaction/time types. Infrastructure and HTTP wiring
+remain later tasks.
+
 `TimeSource.now()` supplies authoritative time inside that transaction. For an
 existing listing, acquire its lock before reading time and rechecking reservation
 state. The PostgreSQL adapter must read current wall-clock time on the same

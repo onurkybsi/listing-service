@@ -1,0 +1,89 @@
+package com.onurkayabasi.listingservice.usecase;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+import com.onurkayabasi.application.TimeSource;
+import com.onurkayabasi.application.TransactionRunner;
+import com.onurkayabasi.domain.Listing;
+import com.onurkayabasi.domain.ListingChangedEvent;
+import com.onurkayabasi.domain.ListingStatus;
+import com.onurkayabasi.listingservice.port.ListingRepository;
+import com.onurkayabasi.listingservice.port.OutboxRepository;
+import java.time.Instant;
+import java.util.Currency;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+final class CreateListingTest {
+  private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+
+  @InjectMocks private CreateListing createListing;
+  @Mock private ListingRepository listingRepository;
+  @Mock private OutboxRepository outboxRepository;
+  @Mock private TimeSource timeSource;
+  @Mock private TransactionRunner transactionRunner;
+
+  @ParameterizedTest
+  @ValueSource(strings = {"EUR", "JPY", "KWD"})
+  void should_InsertListingAndInitialEventInTransaction_When_InputIsValid(String currencyCode) {
+    // given
+    var command = command(currencyCode);
+    when(transactionRunner.execute(any()))
+        .thenAnswer(invocation -> invocation.<Supplier<CreateListing.Result>>getArgument(0).get());
+    when(timeSource.now()).thenReturn(TIMESTAMP);
+
+    // when
+    var actual = createListing.execute(command);
+
+    // then
+    var expected =
+        new Listing(
+            actual.listing().id(),
+            SELLER_ID,
+            TIMESTAMP,
+            1,
+            "Mountain bicycle",
+            "Used once",
+            4_000_000_001L,
+            Currency.getInstance(currencyCode),
+            ListingStatus.AVAILABLE,
+            TIMESTAMP);
+    assertThat(actual).isEqualTo(new CreateListing.Result(expected));
+    assertThat(actual.listing().id()).isNotNull();
+    var order = inOrder(transactionRunner, timeSource, listingRepository, outboxRepository);
+    order.verify(transactionRunner).execute(any());
+    order.verify(timeSource).now();
+    order.verify(listingRepository).insert(expected);
+    order
+        .verify(outboxRepository)
+        .insert(
+            argThat(event -> {
+              assertThat(event.id()).isNotNull().isNotEqualTo(expected.id());
+              assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expected));
+              return true;
+            }));
+    verifyNoMoreInteractions(transactionRunner, timeSource, listingRepository, outboxRepository);
+  }
+
+  private static CreateListing.Command command(String currencyCode) {
+    return new CreateListing.Command(
+        SELLER_ID,
+        "Mountain bicycle",
+        "Used once",
+        4_000_000_001L,
+        Currency.getInstance(currencyCode));
+  }
+}

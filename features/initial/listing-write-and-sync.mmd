@@ -25,7 +25,9 @@ sequenceDiagram
   end
 
   API->>DB: Save listing with new version
+  Note over API,DB: CreateListing uses ListingRepository.insert: new ID, AVAILABLE, version 1, equal createdAt/updatedAt
   API->>DB: Insert outbox event with dedicated payload covering full search document
+  Note over API,DB: OutboxRepository.insert stores a separate event ID and listing-changed.v1 contract
   Note over API,DB: ListingChangedEvent carries event ID, occurrence time and nested Payload
   Note over API,ES: Payload contains listing id/version, title, description, price in currency minor units, currency and status
   Note over API,DB: Outbox aggregate ID/version are derived from payload id/version

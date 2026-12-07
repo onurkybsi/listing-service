@@ -58,7 +58,7 @@ Use mocks or small test doubles; do not implement database, Kafka or Elasticsear
 adapters in this phase. Verify business decisions, transaction boundaries and call
 ordering here. Real locking and rollback guarantees are verified during integration.
 
-- [ ] **T05 — Create listings.** Introduce repository/outbox interfaces as needed;
+- [x] **T05 — Create listings.** Introduce repository/outbox interfaces as needed;
   save the listing and its initial event within one transaction boundary.
 - [ ] **T06 — Read listings.** Retrieve authoritative details through the repository
   interface and handle missing listings.

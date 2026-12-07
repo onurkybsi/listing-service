@@ -64,7 +64,7 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   interface and handle missing listings.
 - [x] **T07 — Update listings.** Request a listing lock, verify seller/availability,
   update editable fields, increment version and append an event atomically.
-- [ ] **T08 — Reserve listings.** Express locking, availability checks, existing-holder
+- [x] **T08 — Reserve listings.** Express locking, availability checks, existing-holder
   retries and reservation creation through interfaces; keep state and event atomic.
 - [ ] **T09 — Cancel reservations.** Verify the buyer and release the listing without
   affecting another buyer's current hold.

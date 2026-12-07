@@ -111,6 +111,28 @@ currently persisted `RESERVED` listings are rejected by updates.
 Application exceptions carry descriptive messages without protocol-specific error
 representations; entrypoints will map them to their protocol when implemented.
 
+`ReserveListing.execute(Command)` locks the listing, reads authoritative time,
+and creates an `ACTIVE` reservation with a 15-minute hold when the listing is
+`AVAILABLE`. The authenticated buyer identity comes from the entrypoint. In one
+transaction it inserts through `ReservationRepository.insert`, changes the listing
+to `RESERVED` with an incremented version and updated timestamp, and inserts a
+snapshot event. The result contains the committed reservation and its expiry.
+Missing listings raise `NotFoundException`; unavailable listings raise
+`ConflictException`.
+
+For a `RESERVED` listing, `ReservationRepository.findBy(listingId)` returns its
+persisted `ACTIVE` hold, including one whose expiry has passed. A retry by that
+hold's buyer strictly before expiry returns the original reservation without
+extending it, changing the listing or inserting another event. Other buyers and
+retries at or after expiry raise `ConflictException`. A `RESERVED` listing without
+an active hold violates the state invariant and raises `IllegalStateException`.
+The flow switches on listing status and delegates creation, retries and sold-listing
+rejection to separate private methods. T11 will add release of expired holds before
+reservation decisions.
+The repository interface requires the caller to hold the listing lock in the
+same transaction; real locking, rollback and uniqueness enforcement arrive with
+the persistence adapters and database integration tests.
+
 `TimeSource.now()` supplies authoritative time inside that transaction. For an
 existing listing, acquire its lock before reading time and rechecking reservation
 state. The PostgreSQL adapter must read current wall-clock time on the same

@@ -62,7 +62,7 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   save the listing and its initial event within one transaction boundary.
 - [x] **T06 — Read listings.** Retrieve authoritative details through the repository
   interface and handle missing listings.
-- [ ] **T07 — Update listings.** Request a listing lock, verify seller/availability,
+- [x] **T07 — Update listings.** Request a listing lock, verify seller/availability,
   update editable fields, increment version and append an event atomically.
 - [ ] **T08 — Reserve listings.** Express locking, availability checks, existing-holder
   retries and reservation creation through interfaces; keep state and event atomic.

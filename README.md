@@ -97,6 +97,20 @@ remain later tasks.
 `ListingRepository.findBy(id)`, including reserved or sold listings. Missing
 listings raise `NotFoundException`; reads do not lock or change state.
 
+`UpdateListing.execute(Command)` locks through `ListingRepository.findByForUpdate(id)`
+inside one transaction, then checks seller ownership and `AVAILABLE` status.
+Missing listings, other callers and unavailable listings raise
+`NotFoundException`, `ForbiddenException` and
+`ConflictException`, respectively. After those checks, the flow reads
+time and replaces title, description, minor-unit price and currency, preserving
+identity, seller, creation time and status. It increments the version (rejecting
+overflow), sets `updatedAt`, calls `ListingRepository.update`, and inserts a fresh
+snapshot event through `OutboxRepository.insert` before returning after commit.
+Releasing expired reservations during incoming operations is added in T11;
+currently persisted `RESERVED` listings are rejected by updates.
+Application exceptions carry descriptive messages without protocol-specific error
+representations; entrypoints will map them to their protocol when implemented.
+
 `TimeSource.now()` supplies authoritative time inside that transaction. For an
 existing listing, acquire its lock before reading time and rechecking reservation
 state. The PostgreSQL adapter must read current wall-clock time on the same

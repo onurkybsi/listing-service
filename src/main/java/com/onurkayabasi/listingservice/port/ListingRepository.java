@@ -8,4 +8,9 @@ public interface ListingRepository {
   void insert(Listing listing);
 
   Optional<Listing> findBy(UUID id);
+
+  /** Locks the listing in the caller's transaction until commit or rollback. */
+  Optional<Listing> findByForUpdate(UUID id);
+
+  void update(Listing listing);
 }

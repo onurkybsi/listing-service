@@ -15,17 +15,21 @@ sequenceDiagram
   Note over API,DB: TransactionRunner.execute commits state and outbox together or rolls back on callback failure
 
   opt Existing listing
-    API->>DB: Lock listing
+    API->>DB: Lock listing via ListingRepository.findByForUpdate(id)
+    Note over API,DB: Missing listing raises NotFoundException
   end
 
   API->>DB: Read current wall-clock time through TimeSource after any lock wait
 
   opt Existing listing
     API->>DB: Recheck reservation expiry, seller and availability
+    Note over API,DB: UpdateListing checks seller then AVAILABLE; expired-hold release arrives in T11
+    Note over API,DB: Other callers raise ForbiddenException; unavailable listings raise ConflictException
   end
 
   API->>DB: Save listing with new version
   Note over API,DB: CreateListing uses ListingRepository.insert: new ID, AVAILABLE, version 1, equal createdAt/updatedAt
+  Note over API,DB: UpdateListing uses ListingRepository.update: replace editable fields, increment version, preserve identity/seller/createdAt/status
   API->>DB: Insert outbox event with dedicated payload covering full search document
   Note over API,DB: OutboxRepository.insert stores a separate event ID and listing-changed.v1 contract
   Note over API,DB: ListingChangedEvent carries event ID, occurrence time and nested Payload

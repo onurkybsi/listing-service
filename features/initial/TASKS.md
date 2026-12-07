@@ -49,7 +49,7 @@ details, library versions and tuning choices for implementation.
 - [x] **T03 — Define domain and event types.** Model listings, reservations and
   states, plus an event carrying event identity and a dedicated payload containing
   listing identity, listing version and the full search document.
-- [ ] **T04 — Define transaction and time boundaries.** Make atomic operations and
+- [x] **T04 — Define transaction and time boundaries.** Make atomic operations and
   expiry decisions expressible without database or Spring implementations.
 
 ## 2. Application flows against interfaces

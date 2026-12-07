@@ -10,6 +10,7 @@ sequenceDiagram
   API->>DB: Transaction A begins and locks listing
   API->>DB: Transaction B begins and requests same lock
   Note over DB: Transaction B waits
+  Note over API,DB: Each TransactionRunner callback reads TimeSource.now after acquiring its lock
 
   opt Existing active reservation has expired
     API->>DB: A expires old reservation and releases listing
@@ -24,6 +25,7 @@ sequenceDiagram
   API-->>A: Reservation confirmed with expiry
 
   Note over DB: Transaction B acquires lock
+  API->>DB: B reads current wall-clock time and rechecks reservation expiry
   API->>DB: B reads RESERVED state
   API->>DB: Roll back transaction B
   API-->>B: 409 Conflict

@@ -12,9 +12,16 @@ sequenceDiagram
   Seller->>API: Create or update listing
   API->>API: Validate request DTO with Jakarta Bean Validation before model conversion
   API->>DB: Begin transaction
+  Note over API,DB: TransactionRunner.execute commits state and outbox together or rolls back on callback failure
 
   opt Existing listing
-    API->>DB: Lock listing and check seller and availability
+    API->>DB: Lock listing
+  end
+
+  API->>DB: Read current wall-clock time through TimeSource after any lock wait
+
+  opt Existing listing
+    API->>DB: Recheck reservation expiry, seller and availability
   end
 
   API->>DB: Save listing with new version

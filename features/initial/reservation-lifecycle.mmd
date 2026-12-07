@@ -7,7 +7,8 @@ sequenceDiagram
   participant DB as PostgreSQL
 
   Note over API,DB: All paths lock the listing first and recheck reservation state
-  Note over API,DB: PostgreSQL time determines expiry
+  Note over API,DB: TransactionRunner.execute wraps each atomic operation
+  Note over API,DB: After locking, TimeSource.now reads PostgreSQL wall-clock time, not transaction-start time
 
   alt Buyer cancels an active reservation before expiry
     Caller->>API: Cancel own reservation

@@ -73,4 +73,18 @@ preserve the original topic to identify the contract. The event has no schema
 version field; the payload's `version` tracks listing revisions for stale-update
 protection.
 
+Application flows use `TransactionRunner.execute` to keep repository changes and
+outbox inserts in one atomic operation. Its synchronous callback runs once; its
+result is returned after commit, and failures propagate with rollback on callback
+failure. Callbacks must not contain nontransactional side effects or nested
+transaction-boundary calls. Database implementations arrive in T21; these
+interfaces alone do not provide locking or rollback.
+
+`TimeSource.now()` supplies authoritative time inside that transaction. For an
+existing listing, acquire its lock before reading time and rechecking reservation
+state. The PostgreSQL adapter must read current wall-clock time on the same
+connection, rather than transaction-start time, since lock waits can cross expiry.
+`Reservation.hasExpiredAt(now)` returns true at or after `expiresAt`, regardless
+of persisted status; flows must also check status and caller authorization.
+
 The implementation plan and architecture diagrams are in [features/initial](features/initial/TASKS.md).

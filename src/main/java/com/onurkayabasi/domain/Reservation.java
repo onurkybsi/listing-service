@@ -16,4 +16,14 @@ public record Reservation(
     ReservationStatus status,
     Instant reservedAt,
     Instant expiresAt,
-    Instant updatedAt) {}
+    Instant updatedAt) {
+  /**
+   * Determines whether the hold's expiry boundary has been reached, independently of its status.
+   *
+   * @param now authoritative current time read after acquiring the listing lock
+   * @return true at or after {@link #expiresAt()}; false strictly before it
+   */
+  public boolean hasExpiredAt(Instant now) {
+    return !now.isBefore(expiresAt);
+  }
+}

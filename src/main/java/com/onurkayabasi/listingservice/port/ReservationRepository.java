@@ -7,9 +7,11 @@ import java.util.UUID;
 public interface ReservationRepository {
   void insert(Reservation reservation);
 
+  void update(Reservation reservation);
+
   /**
    * Finds the ACTIVE reservation for a listing, including an expired hold pending cleanup. Callers
    * must hold the listing lock in the same transaction.
    */
-  Optional<Reservation> findBy(UUID listingId);
+  Optional<Reservation> findActiveBy(UUID listingId);
 }

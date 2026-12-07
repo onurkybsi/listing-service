@@ -11,10 +11,17 @@ sequenceDiagram
   Note over API,DB: After locking, TimeSource.now reads PostgreSQL wall-clock time, not transaction-start time
 
   alt Buyer cancels an active reservation before expiry
-    Caller->>API: Cancel own reservation
-    API->>DB: Begin and lock listing
-    API->>DB: Verify buyer and unexpired active reservation
-    API->>DB: Mark reservation CANCELLED and listing AVAILABLE
+    Caller->>API: Cancel own reservation by reservation ID and listing ID
+    API->>DB: Begin and lock listing via ListingRepository.findByForUpdate
+    API->>DB: Require RESERVED and read current ACTIVE hold via ReservationRepository.findActiveBy(listingId)
+    Note over API,DB: Missing hold on RESERVED listing raises IllegalStateException
+    API->>API: Verify requested reservation ID matches current hold and verify buyer
+    Note over API,DB: Stale ID raises NotFoundException; wrong buyer raises ForbiddenException; neither changes the current hold
+    API->>DB: Read TimeSource.now after locking and authorization; require now before expiresAt
+    Note over API,DB: Unreserved listing or expired hold raises ConflictException; expiry release arrives in T11
+    API->>DB: ReservationRepository.update CANCELLED and ListingRepository.update AVAILABLE
+    Note over API,DB: Reservation.cancel(now) returns a CANCELLED snapshot, preserving original hold times and identities
+    Note over API,DB: Listing.release(now) returns an AVAILABLE revision with incremented version and updatedAt
     API->>DB: Increment listing version and insert outbox event
     API->>DB: Commit
     API-->>Caller: Cancelled

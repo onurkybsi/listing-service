@@ -66,7 +66,7 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   update editable fields, increment version and append an event atomically.
 - [x] **T08 — Reserve listings.** Express locking, availability checks, existing-holder
   retries and reservation creation through interfaces; keep state and event atomic.
-- [ ] **T09 — Cancel reservations.** Verify the buyer and release the listing without
+- [x] **T09 — Cancel reservations.** Verify the buyer and release the listing without
   affecting another buyer's current hold.
 - [ ] **T10 — Complete sales.** Verify the seller and unexpired hold before marking
   the reservation completed and listing sold.

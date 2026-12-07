@@ -6,7 +6,6 @@ import com.onurkayabasi.application.TimeSource;
 import com.onurkayabasi.application.TransactionRunner;
 import com.onurkayabasi.domain.Listing;
 import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingStatus;
 import com.onurkayabasi.domain.Reservation;
 import com.onurkayabasi.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.exception.ConflictException;
@@ -57,18 +56,7 @@ public final class ReserveListing {
   }
 
   private Result reserveAvailable(Command command, Listing listing, Instant now) {
-    var updated =
-        new Listing(
-            listing.id(),
-            listing.sellerId(),
-            listing.createdAt(),
-            Math.incrementExact(listing.version()),
-            listing.title(),
-            listing.description(),
-            listing.price(),
-            listing.currency(),
-            ListingStatus.RESERVED,
-            now);
+    var updated = listing.reserve(now);
     var reservation =
         new Reservation(
             randomUUID(),
@@ -88,7 +76,7 @@ public final class ReserveListing {
   private Result retryReserved(Command command, Listing listing, Instant now) {
     var reservation =
         reservationRepository
-            .findBy(listing.id())
+            .findActiveBy(listing.id())
             .orElseThrow(() ->
                 new IllegalStateException(
                     "Reserved listing has no active reservation: " + listing.id()));

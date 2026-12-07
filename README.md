@@ -120,7 +120,7 @@ snapshot event. The result contains the committed reservation and its expiry.
 Missing listings raise `NotFoundException`; unavailable listings raise
 `ConflictException`.
 
-For a `RESERVED` listing, `ReservationRepository.findBy(listingId)` returns its
+For a `RESERVED` listing, `ReservationRepository.findActiveBy(listingId)` returns its
 persisted `ACTIVE` hold, including one whose expiry has passed. A retry by that
 hold's buyer strictly before expiry returns the original reservation without
 extending it, changing the listing or inserting another event. Other buyers and
@@ -132,6 +132,39 @@ reservation decisions.
 The repository interface requires the caller to hold the listing lock in the
 same transaction; real locking, rollback and uniqueness enforcement arrive with
 the persistence adapters and database integration tests.
+
+`CancelReservation.execute(Command)` targets a reservation ID and listing ID,
+with buyer identity supplied by the authenticated entrypoint. In one transaction
+it locks the listing, requires `RESERVED` status, reads its current `ACTIVE` hold,
+and checks the requested reservation ID and buyer before reading authoritative
+time and requiring the hold to be unexpired. A stale reservation ID raises
+`NotFoundException`, even when the newer hold belongs to the same buyer; an
+incorrect buyer raises `ForbiddenException`. Listings that are not reserved and
+holds at or after expiry raise `ConflictException`. A missing listing raises
+`NotFoundException`; a reserved listing without an active hold raises
+`IllegalStateException`.
+
+Successful cancellation updates the hold to `CANCELLED`, changes the listing to
+`AVAILABLE` at its next version, and inserts a snapshot event atomically. Both
+updated timestamps and the event occurrence time use the same post-lock time;
+the hold's original creation, reservation and expiry times remain unchanged.
+The result contains the cancelled reservation after commit. Rejected requests
+perform no writes and cannot release a newer hold. Expired-hold release remains
+part of T11.
+
+`Listing.reserve(now)` transitions `AVAILABLE` to `RESERVED`, and
+`Listing.release(now)` transitions `RESERVED` to `AVAILABLE`. Each returns a new
+snapshot with an incremented version and `updatedAt` set to the supplied time,
+preserving all other fields. Invalid source states raise `IllegalStateException`;
+version overflow raises `ArithmeticException`. Reservation and cancellation flows
+use these methods after their business checks and supply authoritative post-lock
+time. Transaction, authorization, expiry and event persistence remain in the flows.
+
+`Reservation.cancel(now)` transitions an `ACTIVE` hold to `CANCELLED` and sets
+`updatedAt`, preserving its identities, creation time, reservation time and expiry.
+Other source statuses raise `IllegalStateException`. The cancellation flow checks
+buyer authorization and expiry before calling this method, and persists the new
+snapshot together with the released listing and event.
 
 `TimeSource.now()` supplies authoritative time inside that transaction. For an
 existing listing, acquire its lock before reading time and rechecking reservation

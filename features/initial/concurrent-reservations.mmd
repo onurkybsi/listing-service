@@ -14,7 +14,7 @@ sequenceDiagram
   Note over API,DB: ReserveListing uses ListingRepository.findByForUpdate; missing listing raises NotFoundException
 
   opt Same buyer retries an unexpired hold on a RESERVED listing
-    API->>DB: Read ACTIVE hold through ReservationRepository.findBy(listingId)
+    API->>DB: Read ACTIVE hold through ReservationRepository.findActiveBy(listingId)
     Note over API,DB: Missing hold on RESERVED listing violates the invariant and raises IllegalStateException
     API-->>A: Return original reservation without extending expiry or writing state/events
   end
@@ -30,6 +30,7 @@ sequenceDiagram
   API->>DB: A inserts ACTIVE reservation expiring in 15 minutes
   Note over API,DB: ReservationRepository.insert uses the post-lock time for createdAt, reservedAt and updatedAt
   API->>DB: A marks listing RESERVED and increments version
+  Note over API,DB: Listing.reserve(now) returns a new revision and sets updatedAt; original snapshot is unchanged
   API->>DB: A inserts outbox event
   API->>DB: Commit transaction A
   API-->>A: Reservation confirmed with expiry

@@ -134,7 +134,7 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(timeSource.now()).thenReturn(TIMESTAMP);
-    when(reservationRepository.findBy(any())).thenReturn(Optional.of(reservation));
+    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation));
 
     // when
     var actual = reserveListing.execute(command);
@@ -173,7 +173,7 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(timeSource.now()).thenReturn(TIMESTAMP);
-    when(reservationRepository.findBy(any())).thenReturn(Optional.empty());
+    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.empty());
 
     // when
     var actual = catchThrowable(() -> reserveListing.execute(command));
@@ -195,7 +195,7 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(timeSource.now()).thenReturn(TIMESTAMP);
-    when(reservationRepository.findBy(any())).thenReturn(Optional.of(reservation(600)));
+    when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation(600)));
 
     // when
     var actual = catchThrowable(() -> reserveListing.execute(command));
@@ -217,7 +217,7 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(timeSource.now()).thenReturn(TIMESTAMP);
-    when(reservationRepository.findBy(any()))
+    when(reservationRepository.findActiveBy(any()))
         .thenReturn(Optional.of(reservation(secondsUntilExpiry)));
 
     // when
@@ -284,6 +284,6 @@ final class ReserveListingTest {
     order.verify(transactionRunner).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(timeSource).now();
-    order.verify(reservationRepository).findBy(LISTING_ID);
+    order.verify(reservationRepository).findActiveBy(LISTING_ID);
   }
 }

@@ -92,9 +92,9 @@ final class UpdateListingTest {
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> {
-              assertThat(event.id()).isNotNull().isNotEqualTo(LISTING_ID);
-              return event.equals(ListingChangedEvent.from(event.id(), expected));
+            argThat(entry -> {
+              assertThat(entry.id()).isNotNull().isNotEqualTo(LISTING_ID);
+              return entry.equals(ListingChangedEvent.from(entry.id(), expected).toOutboxEntry());
             }));
     verifyNoMoreInteractions(transactionRunner, listingRepository, clock, outboxRepository);
   }
@@ -162,11 +162,15 @@ final class UpdateListingTest {
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> event.equals(ListingChangedEvent.from(event.id(), expectedReleased))));
+            argThat(entry ->
+                entry.equals(
+                    ListingChangedEvent.from(entry.id(), expectedReleased).toOutboxEntry())));
     order.verify(listingRepository).update(expected);
     order
         .verify(outboxRepository)
-        .insert(argThat(event -> event.equals(ListingChangedEvent.from(event.id(), expected))));
+        .insert(
+            argThat(entry ->
+                entry.equals(ListingChangedEvent.from(entry.id(), expected).toOutboxEntry())));
     verifyNoMoreInteractions(
         transactionRunner, listingRepository, clock, reservationRepository, outboxRepository);
   }

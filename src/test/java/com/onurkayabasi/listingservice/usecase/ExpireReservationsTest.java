@@ -102,7 +102,9 @@ final class ExpireReservationsTest {
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> event.equals(ListingChangedEvent.from(event.id(), expectedListing))));
+            argThat(entry ->
+                entry.equals(
+                    ListingChangedEvent.from(entry.id(), expectedListing).toOutboxEntry())));
     verifyNoMoreInteractions(
         transactionRunner, clock, reservationRepository, listingRepository, outboxRepository);
   }

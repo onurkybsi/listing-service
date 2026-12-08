@@ -1,6 +1,5 @@
 erDiagram
   LISTING ||--o{ RESERVATION : has
-  LISTING ||--o{ OUTBOX_EVENT : produces
 
   LISTING {
     uuid id PK
@@ -29,11 +28,10 @@ erDiagram
   OUTBOX_EVENT {
     uuid id PK
     timestamptz created_at
-    uuid aggregate_id FK
-    text aggregate_type
-    bigint aggregate_version "Positive; unique with aggregate_id"
+    uuid aggregate_id "Caller-supplied aggregate identity"
+    text aggregate_type "Caller-supplied aggregate kind"
     text event_type "Versioned contract for topic routing"
-    jsonb payload
+    jsonb payload "Complete serialized event of any supported type"
   }
 
   FAILED_EVENT {

@@ -74,7 +74,7 @@ public final class ReserveListing {
             now);
     reservationRepository.insert(reservation);
     listingRepository.update(updated);
-    outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated));
+    outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated).toOutboxEntry());
     return new Result(reservation);
   }
 

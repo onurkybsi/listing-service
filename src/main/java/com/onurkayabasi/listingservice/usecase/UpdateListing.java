@@ -75,7 +75,7 @@ public final class UpdateListing {
             listing.status(),
             now);
     listingRepository.update(updated);
-    outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated));
+    outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated).toOutboxEntry());
     return new Result(updated);
   }
 

@@ -164,6 +164,8 @@ reuse the application flows rather than duplicating business rules.
   generated sources under the build directory and exclude them from manual edits
   and Spotless formatting. Verify generation from a clean checkout, then implement
   the listing, reservation, outbox and failed-event repository interfaces. The
+  outbox accepts generic `OutboxEntry` metadata and payloads, with aggregate
+  identity supplied by the caller rather than a listing foreign key. The
   failed-event adapter generates record IDs and creation timestamps, preserves the
   complete event and original contract topic, and uses the caller's transaction
   without creating an independent transaction.

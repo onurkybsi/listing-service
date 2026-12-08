@@ -108,12 +108,13 @@ final class ReserveListingTest {
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> {
-              assertThat(event.id())
+            argThat(entry -> {
+              assertThat(entry.id())
                   .isNotNull()
                   .isNotEqualTo(LISTING_ID)
                   .isNotEqualTo(expected.id());
-              assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expectedListing));
+              assertThat(entry)
+                  .isEqualTo(ListingChangedEvent.from(entry.id(), expectedListing).toOutboxEntry());
               return true;
             }));
     verifyNoMoreInteractions(
@@ -218,13 +219,17 @@ final class ReserveListingTest {
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> event.equals(ListingChangedEvent.from(event.id(), expectedReleased))));
+            argThat(entry ->
+                entry.equals(
+                    ListingChangedEvent.from(entry.id(), expectedReleased).toOutboxEntry())));
     order.verify(reservationRepository).insert(expected);
     order.verify(listingRepository).update(expectedReserved);
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> event.equals(ListingChangedEvent.from(event.id(), expectedReserved))));
+            argThat(entry ->
+                entry.equals(
+                    ListingChangedEvent.from(entry.id(), expectedReserved).toOutboxEntry())));
     verifyNoMoreInteractions(
         transactionRunner, listingRepository, clock, reservationRepository, outboxRepository);
   }

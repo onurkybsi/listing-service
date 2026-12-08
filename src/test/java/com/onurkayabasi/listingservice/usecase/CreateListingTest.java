@@ -70,9 +70,10 @@ final class CreateListingTest {
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> {
-              assertThat(event.id()).isNotNull().isNotEqualTo(expected.id());
-              assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expected));
+            argThat(entry -> {
+              assertThat(entry.id()).isNotNull().isNotEqualTo(expected.id());
+              assertThat(entry)
+                  .isEqualTo(ListingChangedEvent.from(entry.id(), expected).toOutboxEntry());
               return true;
             }));
     verifyNoMoreInteractions(transactionRunner, clock, listingRepository, outboxRepository);

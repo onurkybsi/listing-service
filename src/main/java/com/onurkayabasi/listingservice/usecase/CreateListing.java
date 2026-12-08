@@ -47,7 +47,7 @@ public final class CreateListing {
               ListingStatus.AVAILABLE,
               now);
       listingRepository.insert(listing);
-      outboxRepository.insert(ListingChangedEvent.from(randomUUID(), listing));
+      outboxRepository.insert(ListingChangedEvent.from(randomUUID(), listing).toOutboxEntry());
       return new Result(listing);
     });
   }

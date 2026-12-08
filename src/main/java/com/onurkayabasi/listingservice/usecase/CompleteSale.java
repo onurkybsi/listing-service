@@ -53,7 +53,7 @@ public final class CompleteSale {
           var completed = reservation.complete(now);
           reservationRepository.update(completed);
           listingRepository.update(sold);
-          outboxRepository.insert(ListingChangedEvent.from(randomUUID(), sold));
+          outboxRepository.insert(ListingChangedEvent.from(randomUUID(), sold).toOutboxEntry());
           return new Result(completed);
         });
     // Reject only after expiry writes commit; throwing inside the callback would roll them back.

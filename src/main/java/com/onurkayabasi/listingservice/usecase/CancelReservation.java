@@ -54,7 +54,8 @@ public final class CancelReservation {
           var cancelled = reservation.cancel(now);
           reservationRepository.update(cancelled);
           listingRepository.update(updatedListing);
-          outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updatedListing));
+          outboxRepository.insert(
+              ListingChangedEvent.from(randomUUID(), updatedListing).toOutboxEntry());
           return new Result(cancelled);
         });
     // Reject only after expiry writes commit; throwing inside the callback would roll them back.

@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.domain;
 
+import com.onurkayabasi.listingservice.dto.OutboxEntry;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
@@ -11,6 +12,11 @@ import java.util.UUID;
  * @param id unique event identity, distinct from the listing identity in the payload
  */
 public record ListingChangedEvent(UUID id, Instant occurredAt, Payload payload) {
+  public OutboxEntry<ListingChangedEvent> toOutboxEntry() {
+    return new OutboxEntry<>(
+        id, occurredAt, payload.id(), Listing.class.getSimpleName(), "listing-changed.v1", this);
+  }
+
   /**
    * Copies the listing into an event payload without changing its price or currency.
    *

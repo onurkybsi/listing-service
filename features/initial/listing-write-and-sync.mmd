@@ -39,11 +39,12 @@ sequenceDiagram
   Note over API,DB: CreateListing uses ListingRepository.insert: new ID, AVAILABLE, version 1, equal createdAt/updatedAt
   Note over API,DB: UpdateListing replaces editable fields and increments version, preserving identity/seller/createdAt
   Note over API,DB: Update requires AVAILABLE status after any expiry release
-  API->>DB: Insert outbox event with dedicated payload covering full search document
-  Note over API,DB: OutboxRepository.insert stores a separate event ID and listing-changed.v1 contract
+  API->>API: Wrap ListingChangedEvent in generic OutboxEntry with listing routing metadata
+  API->>DB: OutboxRepository.insert accepts OutboxEntry and stores its metadata and serialized payload
+  Note over API,DB: ListingChangedEvent.toOutboxEntry supplies the event ID, listing aggregate ID, Listing type and listing-changed.v1 contract
   Note over API,DB: ListingChangedEvent carries event ID, occurrence time and nested Payload
   Note over API,ES: Payload contains listing id/version, title, description, price in currency minor units, currency and status
-  Note over API,DB: Outbox aggregate ID/version are derived from payload id/version
+  Note over API,DB: Caller supplies aggregate_id and event_type; the adapter is event-agnostic and the listing version remains in JSON
   Note over DB,K: Stored event_type identifies the versioned contract for topic routing
   API->>DB: Commit
   API-->>Seller: Success with listing ID and version

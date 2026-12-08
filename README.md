@@ -58,17 +58,23 @@ Flyway or starts the application, Kafka, Elasticsearch or Debezium yet.
 
 Versioned SQL files in [db/migration](src/main/resources/db/migration) are the
 schema source of truth. `V1__create_listing_schema.sql` creates `listing`,
-`reservation`, `outbox_event` and `failed_event`, matching the ERD. Mutable tables
+`reservation`, `outbox_event` and `failed_event`. `V2__remove_outbox_aggregate_version.sql`
+removes the redundant outbox version column and its listing/version uniqueness
+constraint. `V3__decouple_outbox_aggregate.sql` removes the listing-specific outbox
+foreign key so entries can reference other aggregates. Applying all migrations
+produces the schema shown in the ERD. Mutable tables
 have `created_at` and `updated_at` immediately after their primary key; the
 append-only outbox and failure store have only `created_at`.
 
-Foreign keys keep reservations and outbox events associated with a listing.
+Reservations reference their listing through a foreign key. Outbox aggregate IDs
+are caller-supplied metadata without a listing foreign key.
 A partial unique index permits only one `ACTIVE` reservation per listing,
 including an expired hold pending cleanup. Closed holds remain as history.
 A second partial index supports selecting active holds by expiry and listing ID.
 Check constraints enforce lifecycle statuses, nonnegative prices, positive listing
-and outbox versions, three-letter uppercase currency codes and expiry after the
-reservation time. Outbox events are unique by listing and version. The generic
+versions, three-letter uppercase currency codes and expiry after the reservation
+time. Outbox entries are identified by their UUID; multiple distinct events
+may carry the same listing version. The generic
 failure store gives each recording its own UUID, retaining the original topic,
 complete event JSON and diagnostic without coupling it to a listing or deduplicating
 repeated failures.
@@ -131,9 +137,17 @@ Listings without an active expired hold are excluded. The adapter has no
 `ListingRepository` dependency. Application-clock expiry decisions remain in the
 application flow after locking.
 
-Outbox inserts store the complete `ListingChangedEvent` as JSONB, retain
-`listing-changed.v1` in `event_type`, and derive aggregate ID/version from its
-snapshot payload. They use the caller's Spring-managed connection. Failure inserts
+`OutboxRepository.insert` accepts a generic `OutboxEntry<T>` carrying its ID,
+creation time, aggregate ID, aggregate type, event type and payload, ordered to
+match the outbox table. The adapter
+stores this metadata unchanged and serializes only `entry.payload()` as JSONB,
+using the caller's Spring-managed connection. It has no event-specific routing
+constants or dependency on `ListingChangedEvent`.
+
+Listing use cases use `ListingChangedEvent.toOutboxEntry()` to wrap a complete `ListingChangedEvent`,
+supplying the listing ID, event ID and occurrence time, aggregate type `Listing`
+and event type `listing-changed.v1`. The listing version remains in the event
+payload for indexing. Failure inserts
 generate a separate UUID and application-clock creation time, serialize the complete
 generic event and preserve its original topic and diagnostic. The adapter uses the
 caller's transaction, or JDBC auto-commit when no transaction is active. The caller
@@ -287,8 +301,10 @@ listing's `id`, `version`, `title`, `description`, `price`, `currency` and `stat
 including unavailable states so indexing can replace stale availability. It covers
 the full search document while allowing the event contract to evolve independently
 of both `Listing` and `ListingSearchProjection`.
-Adapters derive the outbox aggregate ID and version, Kafka key and indexing version
-from the payload's `id` and `version`.
+`ListingChangedEvent.toOutboxEntry()` supplies outbox metadata from this event: the aggregate ID
+comes from the listing ID, and the entry ID and creation time match the event ID
+and occurrence time. Kafka uses the aggregate ID as its key, and indexing uses
+the event payload's `version`. The outbox has no separate version column.
 The event factory uses the listing's `updatedAt` as `occurredAt`. Both mapping
 factories copy the minor-unit price and currency without conversion or rounding.
 
@@ -398,11 +414,11 @@ interfaces alone do not provide locking or rollback.
 The command carries the seller identity supplied through `X-User-Id` and validated
 listing fields; the result contains the committed listing snapshot. Inside one transaction callback,
 the flow reads the configured clock, generates a listing ID, inserts through `ListingRepository.insert`,
-then inserts a `ListingChangedEvent` with a separate generated event ID through
-`OutboxRepository.insert`. The creation, update and event occurrence timestamps share that
+then inserts an `OutboxEntry<ListingChangedEvent>` with a separate generated event
+ID through `OutboxRepository.insert`. The creation, update and event occurrence timestamps share that
 time read. Prices and currencies pass through unchanged. Any failure propagates to
 the transaction boundary; the result is returned only after successful commit.
-The outbox adapter will store `listing-changed.v1` as the event contract for routing.
+`ListingChangedEvent.toOutboxEntry()` supplies `listing-changed.v1` as the event contract for routing.
 These ports and the use case live under `com.onurkayabasi.listingservice` and reuse
 the existing domain and transaction types. Infrastructure adapter implementations remain later tasks.
 

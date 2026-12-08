@@ -34,7 +34,7 @@ final class ReservationExpiration {
     var expired = reservation.expire(now);
     reservationRepository.update(expired);
     listingRepository.update(released);
-    outboxRepository.insert(ListingChangedEvent.from(randomUUID(), released));
+    outboxRepository.insert(ListingChangedEvent.from(randomUUID(), released).toOutboxEntry());
     return true;
   }
 }

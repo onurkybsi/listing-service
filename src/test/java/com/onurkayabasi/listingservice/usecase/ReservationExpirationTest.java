@@ -84,12 +84,13 @@ final class ReservationExpirationTest {
     order
         .verify(outboxRepository)
         .insert(
-            argThat(event -> {
-              assertThat(event.id())
+            argThat(entry -> {
+              assertThat(entry.id())
                   .isNotNull()
                   .isNotEqualTo(LISTING_ID)
                   .isNotEqualTo(RESERVATION_ID);
-              assertThat(event).isEqualTo(ListingChangedEvent.from(event.id(), expectedListing));
+              assertThat(entry)
+                  .isEqualTo(ListingChangedEvent.from(entry.id(), expectedListing).toOutboxEntry());
               return true;
             }));
     verifyNoMoreInteractions(reservationRepository, listingRepository, outboxRepository);

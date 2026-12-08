@@ -12,36 +12,40 @@ import com.onurkayabasi.domain.ListingChangedEvent;
 import com.onurkayabasi.domain.ListingSearchProjection;
 import com.onurkayabasi.domain.ListingStatus;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
+import com.onurkayabasi.listingservice.exception.PermanentException;
+import com.onurkayabasi.listingservice.exception.RetryableException;
 import com.onurkayabasi.listingservice.port.ListingSearchRepository;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
-import org.junit.jupiter.api.Test;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-final class ConsumeListingChangedEventTest {
+final class IndexListingChangedEventTest {
   @Mock private ListingSearchRepository listingSearchRepository;
-  @InjectMocks private ConsumeListingChangedEvent underTest;
+  @InjectMocks private IndexListingChangedEvent underTest;
 
   @ParameterizedTest
   @EnumSource(ListingStatus.class)
-  void should_ApplyFullSnapshotWithListingIdentityAndVersion_When_EventHasAnyAvailability(
-      ListingStatus status) {
+  void should_ApplyFullSnapshot(ListingStatus status) {
     // given
     var event = event(status);
     when(listingSearchRepository.apply(any(), anyLong())).thenReturn(new IndexingResult.Applied());
 
     // when
-    underTest.execute(new ConsumeListingChangedEvent.Command(event));
+    var actual = underTest.execute(new IndexListingChangedEvent.Command(event));
 
     // then
-    var expected =
+    var expected = new IndexingResult.Applied();
+    assertThat(actual).isEqualTo(expected);
+    var expectedListing =
         new ListingSearchProjection(
             UUID.fromString("00000000-0000-0000-0000-000000000002"),
             "Mountain bike",
@@ -49,38 +53,64 @@ final class ConsumeListingChangedEventTest {
             12345,
             Currency.getInstance("EUR"),
             status);
-    verify(listingSearchRepository).apply(expected, 7);
+    verify(listingSearchRepository).apply(expectedListing, 7);
     verifyNoMoreInteractions(listingSearchRepository);
   }
 
-  @Test
-  void should_CompleteSuccessfully_When_IndexReportsDuplicateOrOlder() {
+  @ParameterizedTest
+  @MethodSource("outcomes")
+  void should_ReturnActualOutcome_When_IndexCompletes(IndexingResult outcome) {
     // given
     var event = event(ListingStatus.AVAILABLE);
-    when(listingSearchRepository.apply(any(), anyLong()))
-        .thenReturn(new IndexingResult.DuplicateOrOlder());
+    when(listingSearchRepository.apply(any(), anyLong())).thenReturn(outcome);
 
     // when
-    underTest.execute(new ConsumeListingChangedEvent.Command(event));
+    var actual = underTest.execute(new IndexListingChangedEvent.Command(event));
 
     // then
+    assertThat(actual).isSameAs(outcome);
     verifyAttempt(event);
   }
 
-  @Test
-  void should_PropagateFailure_When_IndexThrowsException() {
+  @ParameterizedTest
+  @MethodSource("failures")
+  void should_PropagateFailure_When_IndexThrows(RuntimeException failure) {
     // given
-    var event = event(ListingStatus.AVAILABLE);
-    var failure = new IllegalStateException("Index unavailable");
+    var event = event(ListingStatus.SOLD);
     when(listingSearchRepository.apply(any(), anyLong())).thenThrow(failure);
 
     // when
     var actual =
-        catchThrowable(() -> underTest.execute(new ConsumeListingChangedEvent.Command(event)));
+        catchThrowable(() -> underTest.execute(new IndexListingChangedEvent.Command(event)));
 
     // then
     assertThat(actual).isSameAs(failure);
     verifyAttempt(event);
+  }
+
+  private void verifyAttempt(ListingChangedEvent event) {
+    var payload = event.payload();
+    var expected =
+        new ListingSearchProjection(
+            payload.id(),
+            payload.title(),
+            payload.description(),
+            payload.price(),
+            payload.currency(),
+            payload.status());
+    verify(listingSearchRepository).apply(expected, 7);
+    verifyNoMoreInteractions(listingSearchRepository);
+  }
+
+  private static Stream<IndexingResult> outcomes() {
+    return Stream.of(new IndexingResult.Applied(), new IndexingResult.DuplicateOrOlder());
+  }
+
+  private static Stream<RuntimeException> failures() {
+    return Stream.of(
+        new RetryableException("Unavailable"),
+        new PermanentException("Invalid document"),
+        new IllegalStateException("Unexpected failure"));
   }
 
   private static ListingChangedEvent event(ListingStatus status) {
@@ -95,19 +125,5 @@ final class ConsumeListingChangedEventTest {
             12345,
             Currency.getInstance("EUR"),
             status));
-  }
-
-  private void verifyAttempt(ListingChangedEvent event) {
-    var payload = event.payload();
-    var expected =
-        new ListingSearchProjection(
-            payload.id(),
-            payload.title(),
-            payload.description(),
-            payload.price(),
-            payload.currency(),
-            payload.status());
-    verify(listingSearchRepository).apply(expected, payload.version());
-    verifyNoMoreInteractions(listingSearchRepository);
   }
 }

@@ -4,8 +4,9 @@ Java 27 and Spring Boot application. This bootstrap starts without PostgreSQL,
 Kafka or Elasticsearch. Application flows through T11 are implemented against
 interfaces, autocomplete (T12) and fuzzy search (T13) use a search repository port,
 and event consumption (T14) writes versioned snapshots through the same repository
-port. Database, HTTP, Kafka and search adapters remain later tasks. The diagrams
-describe the target system, including those planned integrations.
+port. Failure handling and direct retry (T15) use plain Java flows. Database, HTTP,
+Kafka and search adapters remain later tasks. The diagrams describe the target
+system, including those planned integrations.
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
 required; the wrapper downloads its pinned distribution on first use.
@@ -72,32 +73,96 @@ factories copy the minor-unit price and currency without conversion or rounding.
 
 Compatible event contract changes stay in the same Kafka topic. Breaking changes
 use a new topic, for example `listing-changed.v2`. The outbox's `event_type` retains
-the versioned contract used for topic routing. Dead-letter records and replay must
+the versioned contract used for topic routing. Dead-letter records and direct retry must
 preserve the original topic to identify the contract. The event has no schema
 version field; the payload's `version` tracks listing revisions for stale-update
 protection.
 
-`ConsumeListingChangedEvent.execute(Command)` accepts a validated event, copies its
-full payload into a `ListingSearchProjection`, and calls `ListingSearchRepository.apply` once
-with the payload's listing version. Event identity and occurrence time do not
-determine document identity or ordering. Reserved and sold snapshots are also
-indexed so stale available events cannot restore availability.
+`IndexListingChangedEvent.execute(Command)` is the shared indexing operation for
+consumption and direct operator retry. It maps a validated event's full payload to
+`ListingSearchProjection` and calls `ListingSearchRepository.apply` once using the
+listing ID and version. Reserved and sold snapshots prevent stale available events
+from restoring availability. The operation returns `IndexingResult.Applied` or
+`IndexingResult.DuplicateOrOlder` and propagates every failure.
 
-The repository port requires atomic creation or replacement only by a strictly newer
-listing version, including during concurrent attempts. It returns an
-`IndexingResult`: `Applied` or `DuplicateOrOlder` (only after verifying an equal or
-newer stored version). Indexing failures are thrown as exceptions with diagnostic
-information for retry/dead-letter handling. The handler treats both results as successful completion, returns `void`,
-and propagates indexing exceptions unchanged.
-It performs no database reads, transactions, retries or acknowledgments.
+The Kafka listener in T27 will call `IndexListingChangedEvent` directly, treating
+both indexing results as successful consumption. The direct operator retry flow
+returns the same actual outcome to its caller. The repository atomically creates
+the document or replaces it only with a strictly newer listing version, verifying
+equal/newer versions before reporting duplicate or older events.
 
-Tests verify payload mapping for every availability state, both successful outcomes
-and exception propagation against the port.
-Atomic version enforcement belongs to the Elasticsearch adapter in T26. Retry,
-durable failure recording and replay flows arrive in T15, including classification
-of exceptions into retryable and permanent failures. An exception does not mean an
-event has been durably handled. Kafka validation and offset
-acknowledgment remain in T27.
+Application exceptions use two extensible base types: `RetryableException` for
+failures safe to retry, and `PermanentException` for failures requiring correction.
+`ConflictException`, `ForbiddenException`, `NotFoundException` and
+`UnprocessableContentException` extend `PermanentException`. Specific adapter
+exceptions can extend either base according to retryability; unclassified runtime
+exceptions continue to propagate without being treated as handled.
+
+The repository adapter classifies temporary failures, including timeouts with
+uncertain write outcomes, as `RetryableException`, and failures requiring
+correction as `PermanentException` or a subtype. `IndexListingChangedEvent`
+propagates every exception unchanged. No application retry loop, backoff port,
+waiting or consumption wrapper is implemented.
+
+The T27 Kafka adapter's centralized error handler will unwrap framework delivery
+exceptions and classify the underlying application failure. It will own delivery policy:
+retry `RetryableException` through Kafka infrastructure, record `PermanentException`
+through `RecordFailedEvent<T>`, and leave unknown exceptions unhandled while
+surfacing them. The listener does not directly write to the failure repository.
+Retry scheduling must maintain consumer polling, support cancellation and keep
+failed and subsequent partition offsets uncommitted during incomplete processing.
+There must be no log-only recovery that silently skips an unrecorded event.
+
+`RecordFailedEvent<T>.execute(Command<T>)` accepts a validated event, its original
+topic and the runtime failure selected by the caller's policy. It builds
+`FailedEvent<T>` and calls `FailedEventRepository.insert` once, propagating every
+persistence failure. It does not classify exceptions, retry or acknowledge
+messages. The generic envelope and repository support other validated event types
+as well as listing changes. Only after durable recording succeeds may the Kafka
+error handler treat recovery as complete and allow acknowledgment. Failure to
+record, including another `PermanentException`, must leave the message unhandled.
+
+The planned PostgreSQL adapter stores records in `failed_event`, shown in the
+ERD, with a generated failure-record ID, `created_at`, `original_topic`, the
+complete event as JSONB `payload`, and `error`. Failure records are append-only
+and have no `updated_at`. The record ID identifies the operator retry target
+independently of event identity. No listing foreign key is required because
+failures can concern other event types and external services. The original topic
+identifies the serialization contract and must be preserved during storage and
+decoding. Malformed incoming messages that cannot be decoded into an application
+event use a separate Kafka transport dead-letter destination in T27.
+
+Repeated recording after uncertain durability or a crash must be safe. Indexing
+and failure recording do not share a transaction; the failure insert must commit
+before `RecordFailedEvent` returns.
+
+`RetryFailedEvent<T, R>.execute(Command<T>)` directly invokes a processor selected
+for the failed record's original topic and event type. It passes the original topic
+and unchanged event to that processor, returning its actual outcome in `Result<R>`.
+For listing events the processor invokes `IndexListingChangedEvent`, so operators
+can distinguish applied from already superseded results. Permanent, retryable and
+unknown failures all propagate to the operator entrypoint. A failed direct retry
+cannot appear successful through failure recording.
+
+Direct retry performs one attempt, retains the original failure record and does
+not publish to Kafka, schedule retries, or acknowledge consumer offsets. There is
+no automatic dead-letter replay loop. An operator must correct the cause and
+explicitly request another attempt. Repeated and concurrent listing retries are
+protected by listing versions; other event handlers need their own idempotency.
+
+The T28 operator adapter will expose `POST /failed-events/{id}/retry`, load the
+selected record, validate and decode it using its original contract, and route it
+to the corresponding typed retry flow. It will report the processing outcome or
+map exceptions to protocol errors. A request timeout leaves the outcome uncertain;
+another explicit attempt must be safe. HTTP operator authorization, endpoint wiring
+and admission limits remain in T28, following the flow-first task plan.
+
+Tests verify full snapshot mapping and failure propagation, actual indexing and
+direct retry outcomes, generic event/result types, original topic preservation,
+failure diagnostics, persistence error propagation and explicit repeated attempts.
+Kafka delivery classification, retry/redelivery, recovery failure and acknowledgment
+checks remain T27, alongside malformed-message dead-letter publication. Elasticsearch
+version enforcement remains T26; PostgreSQL failure persistence remains T19/T20.
 
 Application flows use `TransactionRunner.execute` to keep repository changes and
 outbox inserts in one atomic operation. Its synchronous callback runs once; its

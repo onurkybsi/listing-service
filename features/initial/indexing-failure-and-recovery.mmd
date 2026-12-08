@@ -1,48 +1,79 @@
 sequenceDiagram
   participant K as Kafka
   box Listing service
-    participant Consumer as Kafka consumer
-    participant Handler as ConsumeListingChangedEvent
+    participant Consumer as Kafka consumer (planned T27)
+    participant Policy as Kafka error handler (planned T27)
+    participant Index as IndexListingChangedEvent
+    participant Record as RecordFailedEvent
+    participant API as Operator HTTP endpoint (planned T28)
+    participant Retry as RetryFailedEvent
   end
-  participant ES as Elasticsearch
-  participant D as Dead-letter topic
+  participant ES as Elasticsearch via ListingSearchRepository
+  participant D as PostgreSQL failed_event via FailedEventRepository
   actor Operator
 
-  K->>Consumer: Deliver listing event
-  Consumer->>Handler: Execute with validated event
-  Handler->>ES: Via ListingSearchRepository.apply: full snapshot with listing ID and version
-  Note over Handler,ES: T14 completes successfully or propagates exceptions; atomic version enforcement arrives in T26
-  Note over Handler,ES: Retain RESERVED and SOLD snapshots; only strictly newer versions replace documents
-  Note over Consumer,Handler: Handler attempts once; T15 failure/replay flows and T27 Kafka acknowledgment remain planned
+  K->>Consumer: Deliver listing event with original topic
+  Consumer->>Index: Execute with validated event
+  Index->>ES: Apply full snapshot with listing ID and version
+  Note over Index,ES: T14/T15 define flows against ports; Elasticsearch version enforcement arrives in T26
+  Note over Index,ES: Retain RESERVED and SOLD snapshots; only strictly newer versions replace documents
 
-  alt Success or verified duplicate or older version
-    ES-->>Handler: Applied or verified DuplicateOrOlder
-    Handler-->>Consumer: Complete successfully
+  alt Applied or verified duplicate/older
+    ES-->>Index: Applied or DuplicateOrOlder
+    Index-->>Consumer: Actual indexing outcome
     Consumer->>K: Commit processed offset
-  else Temporary failure
-    ES-->>Handler: Throw indexing exception for temporary failure
-    Handler-->>Consumer: Propagate exception unchanged
-    Note over Consumer: Keep failed and subsequent offsets uncommitted in this partition
-    loop Retry with backoff until success or superseded
-      Consumer->>Handler: Retry event
-      Handler->>ES: Via ListingSearchRepository.apply: versioned document
-      ES-->>Handler: Successful IndexingResult or exception
-      Handler-->>Consumer: Complete successfully or propagate exception unchanged
+  else Processing failure
+    ES-->>Index: Throw exception
+    Index-->>Consumer: Propagate exception unchanged
+    Consumer->>Policy: Handle failed delivery
+    alt RetryableException
+      Note over Policy,K: Keep failed and subsequent offsets uncommitted
+      loop Infrastructure retries with polling-aware backoff until handled or cancelled
+        Policy->>Consumer: Redeliver same event and original topic
+        Consumer->>Index: Execute one indexing attempt
+        Index->>ES: Apply same snapshot and version
+        ES-->>Index: IndexingResult or exception
+        Index-->>Consumer: Return outcome or propagate exception
+        Consumer-->>Policy: Successful processing or failure
+      end
+      Note over Consumer,Policy: Reclassify each failure; never advance the offset during incomplete processing
+    else PermanentException or subtype
+      Policy->>Record: Execute with original event, original topic and failure
+      Record->>D: insert(FailedEvent containing event, topic and error diagnostic)
+      alt Durable recording succeeds
+        D-->>Record: Return after commit
+        Record-->>Policy: Recording complete
+        Policy-->>Consumer: Recovery complete
+        Consumer->>K: Commit processed offset
+      else Recording fails or durability is uncertain
+        D-->>Record: Throw exception
+        Record-->>Policy: Propagate exception unchanged
+        Note over Consumer,Policy: Recovery remains incomplete; no acknowledgment or silent skipping
+      end
+    else Unknown exception
+      Note over Consumer,Policy: Surface failure and leave delivery unhandled; no acknowledgment
     end
-    Consumer->>K: Commit processed offset
-  else Permanent failure
-    ES-->>Handler: Throw indexing exception for document/mapping failure
-    Handler-->>Consumer: Propagate exception unchanged
-    Consumer->>D: Publish failed event, error and original topic
-    D-->>Consumer: Acknowledge durable publication
-    Consumer->>K: Commit processed offset
-    Note over Operator,D: Alert operator for investigation
-    Operator->>D: Inspect failed event
-    Operator->>Consumer: Request replay after correction with original topic contract
-    Consumer->>Handler: Replay validated event
-    Handler->>ES: Via ListingSearchRepository.apply: versioned document
-    ES-->>Handler: Applied or DuplicateOrOlder
-    Handler-->>Consumer: Complete successfully
   end
 
-  Note over Consumer,Handler: T15 classifies exceptions as retryable or permanent; exceptions never imply successful handling
+  Note over Record,D: Adapter generates failure-record IDs and creation timestamps in T19/T20; records are append-only
+  Note over Operator,D: Correct the cause before requesting direct retry; no automatic replay loop
+  Operator->>API: POST /failed-events/{id}/retry
+  API->>D: Load selected failure (adapter lookup planned T28)
+  D-->>API: FailedEvent with original topic and event
+  API->>API: Decode and validate original contract; select matching typed processor
+  API->>Retry: Execute with selected failure record
+  Retry->>Index: Directly invoke shared operation with original event
+  Index->>ES: Apply full snapshot using listing ID and version
+  alt Applied or verified superseded
+    ES-->>Index: Applied or DuplicateOrOlder
+    Index-->>Retry: Actual indexing outcome
+    Retry-->>API: Result containing actual outcome
+    API-->>Operator: Report processed or already superseded
+  else Retry attempt fails
+    ES-->>Index: Permanent, retryable or unknown exception
+    Index-->>Retry: Propagate exception unchanged
+    Retry-->>API: Propagate exception unchanged
+    API-->>Operator: Report failure through protocol mapping
+  end
+
+  Note over Retry,D: Retain original record; direct retry does not invoke Kafka delivery policy, publish messages or acknowledge offsets

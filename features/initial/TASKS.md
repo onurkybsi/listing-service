@@ -92,14 +92,19 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   listings matching titles/descriptions with typo tolerance and ranking. Share
   `SearchListings` with autocomplete, selecting behavior through its nested `Type`
   enum while retaining separate endpoints and repository methods.
-- [x] **T14 — Implement event consumption.** Add a plain Java handler using
+- [x] **T14 — Implement event consumption.** Use `IndexListingChangedEvent` as the plain Java handler with
   `ListingSearchRepository` for versioned indexing; treat applied or duplicate/older
   results as successful completion and propagate indexing failures as exceptions.
-- [ ] **T15 — Define failure and replay flows.** Express retry/dead-letter handling
-  and replay through interfaces, classifying indexing exceptions into retryable and
-  permanent failures. Require durable failure recording before an event
-  can be considered handled; preserve original topic/contract identity for replay
-  and leave Kafka acknowledgment to its adapter.
+- [x] **T15 — Define failure and retry flows.** Use generic `FailedEvent<T>` records
+  and `RecordFailedEvent<T>` with a shared failure repository, backed by PostgreSQL
+  in T19/T20 and shown in the ERD. Processing flows propagate every exception;
+  the T27 Kafka error handler owns classification, retries and acknowledgment.
+  It invokes failure recording for `PermanentException` and subtypes, allowing
+  acknowledgment only after durable recording succeeds. Recording failures and
+  unknown processing exceptions remain unhandled. Preserve original topic/contract
+  identity. Retry selected failures directly through the shared processing
+  operation, returning its outcome or propagating failure to the operator;
+  retain the failure record and do not republish to Kafka.
 - [ ] **T16 — Define index rebuild orchestration.** Express authoritative backfill,
   concurrent-change capture and safe cutover through interfaces, without implementing
   PostgreSQL scans, Kafka subscriptions or Elasticsearch alias operations yet.
@@ -122,8 +127,11 @@ reuse the application flows rather than duplicating business rules.
   logical replication support for Debezium.
 - [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under
   `src/main/resources/db/migration` for the ERD tables and constraints, including
-  one active reservation per listing. Place `created_at` and `updated_at` immediately
-  after each primary key, with no `updated_at` on the append-only outbox. Configure
+  one active reservation per listing and the generic `failed_event` store with
+  its own UUID primary key, original contract topic, JSONB event payload and error
+  diagnostic. Place `created_at` and `updated_at` immediately
+  after each primary key, with no `updated_at` on the append-only outbox or
+  failed-event store. Configure
   Flyway to apply migrations before database adapters are used, and verify migration
   application and validation against a clean PostgreSQL database.
 - [ ] **T20 — Generate jOOQ classes and implement repositories.** Add a repeatable
@@ -132,7 +140,10 @@ reuse the application flows rather than duplicating business rules.
   Java compilation. Use the same migrations for runtime and code generation; write
   generated sources under the build directory and exclude them from manual edits
   and Spotless formatting. Verify generation from a clean checkout, then implement
-  the listing, reservation and outbox interfaces, including row locking and
+  the listing, reservation, outbox and failed-event repository interfaces. The
+  failed-event adapter generates record IDs and creation timestamps, preserves the
+  complete event and original contract topic, and commits inserts before returning.
+  Include row locking and
   skip-locked expiration claims that lock listings before reading current holds.
 - [ ] **T21 — Wire transaction adapters.** Ensure jOOQ repository and outbox
   operations share one transaction and expiry reads the configured application
@@ -153,15 +164,26 @@ reuse the application flows rather than duplicating business rules.
   overwriting newer documents. Choose a client library where it adds value; a custom
   HTTP client is not required. Keep client types behind the adapters and bound
   request time and concurrent work.
-- [ ] **T27 — Add Kafka listener adapters.** Delegate listing changes to the plain
-  Java indexing handler and Payment Service payment-completion confirmations to
+- [ ] **T27 — Add Kafka listener adapters.** Delegate listing changes directly to
+  `IndexListingChangedEvent` and Payment Service payment-completion confirmations to
   `CompleteSale` using reservation and listing IDs. Validate incoming contracts at
-  the entrypoint. Implement retries, durable dead-letter publication and safe
-  offset acknowledgment. Verify crash/rebalance recovery, duplicate/out-of-order
-  delivery and confirmations for expired or superseded holds. The payment consumer
-  is assumed by T10 and remains unimplemented until this task.
+  the entrypoint. Centralize delivery policy in a Kafka error handler, classifying
+  underlying application exceptions inside framework delivery wrappers: retry
+  `RetryableException`, invoke `RecordFailedEvent` for `PermanentException`, and
+  leave unknown exceptions unhandled while surfacing them. Acknowledge recovered
+  messages only after durable failure recording; recording failures must prevent
+  acknowledgment without log-only recovery or limits that silently skip records.
+  Implement polling-aware retry delays, cancellation, durable transport dead-letter
+  publication for malformed messages, and safe offset acknowledgment. Verify
+  crash/rebalance recovery, duplicate/out-of-order delivery, permanent subclasses,
+  failure-recording errors, and confirmations for expired or superseded holds.
+  The payment consumer is assumed by T10 and remains unimplemented until this task.
 - [ ] **T28 — Wire background and operator adapters.** Add expiration scheduling,
-  dead-letter replay and index rebuild commands. Verify rebuilds during concurrent
+  a direct operator retry endpoint (`POST /failed-events/{id}/retry`) and index
+  rebuild commands. Load the selected failure from PostgreSQL by its record ID
+  and validate it using its original
+  contract, dispatch to its typed retry flow and report the processing outcome.
+  Verify rebuilds during concurrent
   writes and expose enough logging to diagnose stalled processing.
 
 ## 4. Full-system verification and performance

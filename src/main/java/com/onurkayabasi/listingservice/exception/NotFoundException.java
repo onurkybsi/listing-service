@@ -1,6 +1,7 @@
 package com.onurkayabasi.listingservice.exception;
 
-public final class NotFoundException extends RuntimeException {
+/** A missing resource that prevents the requested operation from completing. */
+public final class NotFoundException extends PermanentException {
   public NotFoundException(String message) {
     super(message);
   }

@@ -35,3 +35,11 @@ erDiagram
     text event_type "Versioned contract for topic routing"
     jsonb payload
   }
+
+  FAILED_EVENT {
+    uuid id PK "Failure record identity for operator lookup"
+    timestamptz created_at
+    text original_topic "Original versioned event contract"
+    jsonb payload "Complete serialized event of any supported type"
+    text error "Failure diagnostic"
+  }

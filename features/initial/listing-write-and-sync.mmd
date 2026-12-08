@@ -3,7 +3,7 @@ sequenceDiagram
   box Listing service
     participant API as Listing API
     participant Consumer as Kafka consumer
-    participant Handler as ConsumeListingChangedEvent
+    participant Index as IndexListingChangedEvent
   end
   participant DB as PostgreSQL
   participant CDC as Debezium
@@ -48,10 +48,11 @@ sequenceDiagram
   CDC->>K: Publish event keyed by listing ID
   Note over CDC,K: Compatible changes stay in the topic: breaking changes use a new topic
   K->>Consumer: Deliver event
-  Consumer->>Handler: Execute with validated event
-  Handler->>ES: Via ListingSearchRepository.apply: full document using listing ID and version
-  Note over Handler,ES: Atomic replacement only by a strictly newer version, retaining unavailable states
-  ES-->>Handler: Applied or verified DuplicateOrOlder
-  Handler-->>Consumer: Complete successfully
-  Note over Consumer,Handler: Indexing exceptions propagate to the indexing-failure-and-recovery flow
+  Consumer->>Index: Execute with validated event
+  Index->>ES: Via ListingSearchRepository.apply: full document using listing ID and version
+  Note over Index,ES: Atomic replacement only by a strictly newer version, retaining unavailable states
+  ES-->>Index: Applied or verified DuplicateOrOlder
+  Index-->>Consumer: Applied or DuplicateOrOlder
+  Note over Consumer,Index: T27 error handler retries temporary failures or invokes RecordFailedEvent for permanent failures
+  Note over Consumer,Index: Recovery succeeds only after durable recording; unknown and recording failures prevent acknowledgment
   Consumer->>K: Commit processed offset

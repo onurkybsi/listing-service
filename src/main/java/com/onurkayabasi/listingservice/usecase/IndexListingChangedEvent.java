@@ -2,21 +2,22 @@ package com.onurkayabasi.listingservice.usecase;
 
 import com.onurkayabasi.domain.ListingChangedEvent;
 import com.onurkayabasi.domain.ListingSearchProjection;
+import com.onurkayabasi.listingservice.dto.IndexingResult;
 import com.onurkayabasi.listingservice.port.ListingSearchRepository;
 
-/** Applies a validated listing-change snapshot in one transport-independent indexing attempt. */
-public final class ConsumeListingChangedEvent {
+/** Shared indexing operation for consumption and direct operator retries. */
+public final class IndexListingChangedEvent {
   private final ListingSearchRepository listingSearchRepository;
 
-  ConsumeListingChangedEvent(ListingSearchRepository listingSearchRepository) {
+  IndexListingChangedEvent(ListingSearchRepository listingSearchRepository) {
     this.listingSearchRepository = listingSearchRepository;
   }
 
   /**
-   * Treats applied and duplicate/older results as successful completion. Indexing exceptions
-   * propagate unchanged; retry, durable failure recording and acknowledgment are added separately.
+   * Attempts indexing once, returning the actual outcome and propagating every failure. Callers own
+   * failure recording and redelivery.
    */
-  public void execute(Command command) {
+  public IndexingResult execute(Command command) {
     var payload = command.event().payload();
     var listing =
         new ListingSearchProjection(
@@ -26,9 +27,9 @@ public final class ConsumeListingChangedEvent {
             payload.price(),
             payload.currency(),
             payload.status());
-    listingSearchRepository.apply(listing, payload.version());
+    return listingSearchRepository.apply(listing, payload.version());
   }
 
-  /** Event validated at the entrypoint before command conversion. */
+  /** Event validated using its original topic's contract by the entrypoint. */
   public record Command(ListingChangedEvent event) {}
 }

@@ -2,25 +2,23 @@ package com.onurkayabasi.listingservice.port;
 
 import com.onurkayabasi.domain.ListingSearchProjection;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
+import com.onurkayabasi.listingservice.exception.PermanentException;
+import com.onurkayabasi.listingservice.exception.RetryableException;
 import java.util.List;
 
-/**
- * Queries and writes an eventually consistent listing index. Reservations must verify authoritative
- * availability.
- */
+/** Queries and writes an eventually consistent listing index. */
 public interface ListingSearchRepository {
   /**
    * Atomically creates the document or replaces it only with a strictly newer listing version.
-   * Retains unavailable snapshots to prevent stale events from restoring availability.
    *
    * @return applied, or duplicate/older only when an equal or newer stored version is verified
-   * @throws RuntimeException if indexing fails, including when a timeout leaves the write uncertain
+   * @throws RetryableException for temporary failures, including uncertain timeout outcomes
+   * @throws PermanentException for failures requiring correction before retrying
    */
   IndexingResult apply(ListingSearchProjection listing, long version);
 
   /**
-   * Returns up to {@code limit} indexed {@code AVAILABLE} listings matching title prefixes, without
-   * typo correction or description matching.
+   * Returns up to {@code limit} indexed {@code AVAILABLE} listings matching title prefixes.
    *
    * @param query validated, stripped, nonblank query of at most 200 characters
    * @param limit validated result limit from 1 through 10

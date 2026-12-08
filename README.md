@@ -2,7 +2,7 @@
 
 Java 27 and Spring Boot application. This bootstrap starts without PostgreSQL,
 Kafka or Elasticsearch. Application flows through T11 are implemented against
-interfaces, and autocomplete (T12) now has a use case and search repository port;
+interfaces, and autocomplete (T12) and fuzzy search (T13) use a search repository port;
 database, HTTP, Kafka and search adapters remain later tasks. The diagrams describe the
 target system, including those planned integrations.
 
@@ -106,15 +106,27 @@ Jakarta Bean Validation with `@Validated`. The controller will require a nonblan
 query of at most 200 characters, strip surrounding whitespace, and accept a limit
 from 1 through 10 (default 10) before constructing the application command.
 
-`AutocompleteListings.execute(Command)` delegates to `ListingSearchRepository.autocomplete`
-and returns the matching `ListingSearchProjection` snapshots in adapter order,
-including an empty list when there are no matches. The port requires title-prefix
-matching without typo correction or description matching, an indexed `AVAILABLE`
-filter, and at most the requested result count. Search failures propagate to the
-caller. There is no database read, lock, transaction or write. Indexed results may
-be stale and cannot guarantee reservation availability. T26 implements and verifies
-these query semantics against Elasticsearch; current tests verify
-delegation against the port without external services.
+`SearchListings.execute(Command)` handles both search types through a nested
+`Type` enum. `AUTOCOMPLETE` delegates to `ListingSearchRepository.autocompleteSearch`
+for title-prefix matches without typo correction or description matching. `FUZZY`
+delegates to `ListingSearchRepository.fuzzySearch` for typo-tolerant title and
+description matches in descending relevance order. Both repository methods filter
+indexed `AVAILABLE` listings and return at most the requested limit.
+
+The use case preserves adapter order, returns an empty list when there are no
+matches, and propagates search failures without database reads, transactions or
+writes. Results may be stale and cannot guarantee reservation availability.
+The adapter will define bounded fuzziness and relevance scoring in T26; callers
+cannot supply tuning settings. Separate HTTP endpoints in T17 will select the
+command type and validate their respective limits.
+
+As with autocomplete, search controller validation is deferred to T17 using
+Jakarta Bean Validation with `@Validated`. The controller will require a nonblank
+query of at most 200 characters, strip surrounding whitespace, and accept a limit
+from 1 through 100 (default 20). Current use-case tests verify delegation,
+preservation of ranked projections, empty results and failure propagation against
+the port. Matching, availability filtering and relevance scoring are adapter
+responsibilities to be verified against Elasticsearch in T26.
 
 `UpdateListing.execute(Command)` locks through `ListingRepository.findByForUpdate(id)`
 inside one transaction and verifies seller ownership. A status switch delegates

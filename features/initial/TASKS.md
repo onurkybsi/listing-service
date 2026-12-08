@@ -88,8 +88,10 @@ ordering here. Real locking and rollback guarantees are verified during integrat
 - [x] **T12 — Implement autocomplete.** Accept validated, bounded requests; ask a
   search repository interface for available listings matching title prefixes,
   without typo correction. Controller validation is deferred to T17.
-- [ ] **T13 — Implement fuzzy search.** Use the search interface for available
-  listings matching titles/descriptions with typo tolerance and ranking.
+- [x] **T13 — Implement fuzzy search.** Use the search interface for available
+  listings matching titles/descriptions with typo tolerance and ranking. Share
+  `SearchListings` with autocomplete, selecting behavior through its nested `Type`
+  enum while retaining separate endpoints and repository methods.
 - [ ] **T14 — Implement event consumption.** Add a plain Java handler using an index
   interface; distinguish applied, duplicate/older, retryable and permanent outcomes.
 - [ ] **T15 — Define failure and replay flows.** Express retry/dead-letter handling
@@ -112,6 +114,8 @@ reuse the application flows rather than duplicating business rules.
   Validate autocomplete inputs at the controller with Jakarta Bean Validation and
   `@Validated`: nonblank query of at most 200 characters, stripped before command
   conversion, and a result limit from 1 through 10 (default 10).
+  Apply the same query validation to fuzzy search, with a result limit from 1
+  through 100 (default 20).
 - [ ] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
   logical replication support for Debezium.
 - [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under

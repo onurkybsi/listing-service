@@ -9,19 +9,21 @@ sequenceDiagram
     Buyer->>UI: Type query prefix
     UI->>API: GET /listings/autocomplete?q=mount
     API->>API: Validate nonblank query (max 200 characters), limit 1..10 (default 10); strip query
-    API->>ES: Via ListingSearchRepository.autocomplete: title prefixes, no typo correction, AVAILABLE filter
+    API->>API: SearchListings.execute with Type.AUTOCOMPLETE
+    API->>ES: Via ListingSearchRepository.autocompleteSearch: title prefixes, no typo correction, AVAILABLE filter
     ES-->>API: Matching listing projections
     API-->>UI: Up to 10 listings with IDs, titles and prices
   else Buyer submits search
     Buyer->>UI: Submit query
     UI->>API: GET /listings/search?q=mountan+bike
-    API->>API: Validate input and bound result count
-    API->>ES: Search titles and descriptions with bounded fuzziness and AVAILABLE filter
+    API->>API: Validate nonblank query (max 200 characters), limit 1..100 (default 20); strip query
+    API->>API: SearchListings.execute with Type.FUZZY
+    API->>ES: Via ListingSearchRepository.fuzzySearch: titles and descriptions, bounded fuzziness, AVAILABLE filter
     ES-->>API: Ranked listing projections
     API-->>UI: Search results
   end
 
-  Note over API,ES: T12 implements use case and search repository port; controller validation and HTTP T17, Elasticsearch T26 remain planned
+  Note over API,ES: T12 and T13 share SearchListings and search repository port; controller validation and HTTP T17, Elasticsearch T26 remain planned
   Note over API,ES: Healthy-system search freshness target is within 2 seconds
   Note over API,ES: Search results may be stale and do not guarantee availability
 

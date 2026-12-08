@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Wires package-local use-case constructors to ports; production port implementations arrive in
+ * Wires package-local use-case constructors to ports; transaction and search implementations remain
  * later adapter tasks.
  */
 @Configuration(proxyBeanMethods = false)

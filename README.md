@@ -6,7 +6,8 @@ port, and event consumption (T14) writes versioned snapshots through the same
 repository port. Failure handling and direct retry (T15) use plain Java flows.
 Spring MVC HTTP adapters (T17) expose listing, reservation and search operations.
 PostgreSQL Compose setup (T18) and Flyway schema migrations (T19) are implemented.
-Repository, transaction, Kafka and search infrastructure adapters remain later tasks.
+jOOQ generation and PostgreSQL repository adapters (T20) are implemented.
+Transaction, Kafka and search infrastructure adapters remain later tasks.
 The diagrams describe the target system, including those planned integrations.
 
 ## Local PostgreSQL
@@ -74,25 +75,94 @@ repeated failures.
 
 Spring Boot's Flyway starter applies and validates migrations at startup using
 the configured data source. Its database initialization ordering makes migrations
-run before JDBC operations and future jOOQ `DSLContext` beans are initialized.
+run before JDBC operations and jOOQ `DSLContext` beans are initialized.
 Custom beans that access the database during initialization must use
 `@DependsOnDatabaseInitialization`, following
 [Spring Boot's initialization guidance](https://docs.spring.io/spring-boot/how-to/data-initialization.html).
 The default JDBC URL is `jdbc:postgresql://localhost:5432/listing_service`, using
 the local Compose credentials; `POSTGRES_PORT` also changes the application's default
 port. Override `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and
-`SPRING_DATASOURCE_PASSWORD` for other environments. Repository and transaction
-adapters remain T20/T21, so the complete application still requires their port beans.
+`SPRING_DATASOURCE_PASSWORD` for other environments. The complete application still
+requires transaction and search port implementations from T21/T26.
 Schema changes belong in new versioned migrations; do not edit an applied migration.
 
 Migration application, validation and constraints were verified against a clean
-PostgreSQL 18 instance during T19 implementation. The current test suite covers
-application flows and HTTP adapters without external services.
+PostgreSQL 18 instance during T19 implementation. Repository integration tests now
+apply these migrations to their own temporary database.
+
+## jOOQ generation and PostgreSQL adapters
+
+With JDK 27 and a running Docker runtime, generate the SQL types explicitly:
+
+```sh
+./gradlew generateJooqClasses
+```
+
+The [jOOQ Docker Gradle plugin](https://github.com/monosoul/jooq-gradle-plugin)
+wires this task into Java compilation. On a clean build it starts an isolated
+PostgreSQL 18 container, applies the SQL files in `src/main/resources/db/migration`,
+and introspects that schema with jOOQ, without starting the application or using a
+shared database. The plugin closes its container afterward. The Spring Boot BOM
+aligns generation dependencies with runtime Flyway, jOOQ and JDBC driver versions.
+Generated tables and records live under
+`build/generated-sources/jooq`, are ignored by Git and excluded from Spotless's
+`src/**/*.java` target. Do not edit them. Migration files, plugin configuration and
+the generation classpath are task inputs; unchanged incremental builds reuse the
+generated files.
+
+The four package-private adapters in `adapter.persistence` implement the listing,
+reservation, outbox and failed-event repository ports. Generated SQL types remain
+inside that boundary. Mappings preserve IDs, currencies, minor-unit prices,
+statuses and timestamps; PostgreSQL timestamps retain microsecond precision.
+Updates preserve immutable identities and creation/hold times and throw when the
+target row is missing. Constraint and database failures propagate to the caller.
+
+Callers own transaction boundaries and must lock the listing before reading its
+active hold. They must use `READ COMMITTED` isolation for expiration claims;
+repository adapters do not check transaction state or isolation. A single query
+joins listings and reservations, filtering `RESERVED` listings, `ACTIVE` holds and
+`expires_at <= expiresAtUpperBound`, ordered by expiry then listing ID and bounded
+by the requested limit. `FOR UPDATE OF listing, reservation SKIP LOCKED` locks both
+rows until the caller's transaction ends. Locking both joined rows allows PostgreSQL
+to recheck eligibility after concurrent updates, so superseded holds are omitted
+and a later batch can reconsider the replacement; see
+[PostgreSQL's locking rules](https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE).
+Listings without an active expired hold are excluded. The adapter has no
+`ListingRepository` dependency. Application-clock expiry decisions remain in the
+application flow after locking.
+
+Outbox inserts store the complete `ListingChangedEvent` as JSONB, retain
+`listing-changed.v1` in `event_type`, and derive aggregate ID/version from its
+snapshot payload. They use the caller's Spring-managed connection. Failure inserts
+generate a separate UUID and application-clock creation time, serialize the complete
+generic event and preserve its original topic and diagnostic. The adapter uses the
+caller's transaction, or JDBC auto-commit when no transaction is active. The caller
+owns commit and rollback; an uncertain retry can append another record for the
+same event.
+
+Run the PostgreSQL repository tests with Docker available:
+
+```sh
+./gradlew databaseTest
+```
+
+Each repository adapter has its own integration test class. Shared test setup
+manages a temporary PostgreSQL instance through Spring and clears data before each
+test. Listing and reservation factories live in the test `fixture` package.
+The tests use the production migrations and Spring/jOOQ wiring
+to verify snapshots, updates, constraints, lock retention, skip-locked expiry
+claims, routing metadata, generic JSON preservation, caller-controlled rollback
+and database failures. The application-flow and HTTP tests run in `test`;
+`databaseTest` is an explicit additional check. Docker is needed whenever source
+generation runs and for every database test run; neither workflow uses the Compose
+database. Application `TransactionRunner` wiring remains T21, and full business-flow
+rollback and concurrency race verification remains T22.
 
 ## Build and run
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
-required; the wrapper downloads its pinned distribution on first use.
+required; the wrapper downloads its pinned distribution on first use. A running
+Docker runtime is required for jOOQ generation on a clean build.
 
 Build and run the tests:
 
@@ -137,8 +207,9 @@ Spring MVC now supplies an HTTP server. `UseCaseConfiguration` in the `usecase`
 package wires the six application use cases through package-private constructors
 to `ListingRepository`, `ReservationRepository`, `OutboxRepository`,
 `ListingSearchRepository`, `TransactionRunner` and the configured clock. Normal
-runtime startup requires those port beans; their infrastructure implementations
-are deferred to T20/T21/T26. Tests supply mocks and need no external services.
+runtime startup requires those port beans. PostgreSQL repository beans are supplied
+by T20; transaction and search implementations remain T21/T26. The flow and HTTP
+tests use mocks, while repository tests use isolated PostgreSQL instances.
 The expiration use case does not run automatically; scheduling remains T28.
 
 Domain records assume semantically valid input; entrypoints validate DTOs with
@@ -272,7 +343,7 @@ as well as listing changes. Only after durable recording succeeds may the Kafka
 error handler treat recovery as complete and allow acknowledgment. Failure to
 record, including another `PermanentException`, must leave the message unhandled.
 
-The planned PostgreSQL adapter stores records in `failed_event`, shown in the
+The PostgreSQL adapter stores records in `failed_event`, shown in the
 ERD, with a generated failure-record ID, `created_at`, `original_topic`, the
 complete event as JSONB `payload`, and `error`. Failure records are append-only
 and have no `updated_at`. The record ID identifies the operator retry target
@@ -282,9 +353,10 @@ identifies the serialization contract and must be preserved during storage and
 decoding. Malformed incoming messages that cannot be decoded into an application
 event use a separate Kafka transport dead-letter destination in T27.
 
-Repeated recording after uncertain durability or a crash must be safe. Indexing
-and failure recording do not share a transaction; the failure insert must commit
-before `RecordFailedEvent` returns.
+Repeated recording after uncertain durability or a crash must be safe.
+`RecordFailedEvent` delegates insertion without creating a transaction. The caller
+must complete any transaction around failure recording before treating recovery
+as successful and acknowledging the event.
 
 `RetryFailedEvent<T, R>.execute(Command<T>)` directly invokes a processor selected
 for the failed record's original topic and event type. It passes the original topic
@@ -312,7 +384,7 @@ direct retry outcomes, generic event/result types, original topic preservation,
 failure diagnostics, persistence error propagation and explicit repeated attempts.
 Kafka delivery classification, retry/redelivery, recovery failure and acknowledgment
 checks remain T27, alongside malformed-message dead-letter publication. Elasticsearch
-version enforcement remains T26; PostgreSQL failure persistence remains T19/T20.
+version enforcement remains T26; PostgreSQL failure persistence is implemented in T20.
 
 Application flows use `TransactionRunner.execute` to keep repository changes and
 outbox inserts in one atomic operation. Its synchronous callback runs once; its
@@ -484,11 +556,11 @@ without a scheduler. One transaction claims and processes the whole bounded batc
 `ReservationRepository.findExpiredForUpdateSkipLocked(expiresAtUpperBound, limit)`
 claims up to that many reserved listings with expired active holds, considering
 expiry then listing ID order and skipping listing rows locked by other workers.
-The adapter must acquire listing locks first and then read each locked listing
-and its current active reservation into `ExpiringReservation`. It must not return
-pre-lock reservation snapshots or release the locks before the caller's
-transaction ends. Missing or no-longer-reserved listings are omitted; a reserved
-listing without an active hold is an invariant failure.
+The adapter joins eligible listing/reservation pairs in one statement, locks both
+rows and maps them to `ExpiringReservation`. It retains the locks until the caller's
+transaction ends. Concurrently superseded holds can be omitted from this batch
+and reconsidered by a later query. Listings without matching active expired holds
+are excluded.
 
 The processor reads fresh application-clock time for each returned reservation,
 rechecks expiry, and uses the shared helper to write state and event changes.
@@ -497,10 +569,11 @@ iteration and ignores the helper's per-item return value. The result reports the
 number of processed reservations, including any left unchanged. Selection, all
 writes and outbox inserts commit together; any failure propagates and rolls back the entire batch. Other workers can claim
 unlocked listings without waiting for this batch's row locks. Scheduling is added
-in T28. The locking query is implemented with the persistence adapters in T20;
-competing workers, fresh post-lock snapshots and whole-batch rollback are verified
-against PostgreSQL in T22. The current flow tests verify the interface contract
-and transaction boundaries without a database.
+in T28. The T20 adapter tests verify status and expiry filtering, ordering,
+bounded claims, listing and reservation lock retention, and skipping locked rows
+in either table. Full competing-worker and business-flow race
+coverage and whole-batch rollback verification remain T22. The flow tests verify the interface contract and
+transaction boundaries without a database.
 
 Spring registers one `Clock.systemUTC()` bean through `ClockConfiguration`.
 `CreateListing`, `ExpireReservations`, `ReserveListing`, `UpdateListing`,

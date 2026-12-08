@@ -40,12 +40,19 @@ sequenceDiagram
     else PermanentException or subtype
       Policy->>Record: Execute with original event, original topic and failure
       Record->>D: insert(FailedEvent containing event, topic and error diagnostic)
-      alt Durable recording succeeds
-        D-->>Record: Return after commit
-        Record-->>Policy: Recording complete
-        Policy-->>Consumer: Recovery complete
-        Consumer->>K: Commit processed offset
-      else Recording fails or durability is uncertain
+      alt Insert succeeds
+        D-->>Record: Return after insert
+        Record-->>Policy: Recording returned
+        Policy->>D: Complete caller transaction if used
+        alt Caller commit or JDBC auto-commit succeeds
+          D-->>Policy: Failure record committed
+          Policy-->>Consumer: Recovery complete
+          Consumer->>K: Commit processed offset
+        else Commit fails or durability is uncertain
+          D-->>Policy: Propagate commit failure
+          Note over Consumer,Policy: Recovery remains incomplete; no acknowledgment or silent skipping
+        end
+      else Insert fails
         D-->>Record: Throw exception
         Record-->>Policy: Propagate exception unchanged
         Note over Consumer,Policy: Recovery remains incomplete; no acknowledgment or silent skipping
@@ -55,7 +62,7 @@ sequenceDiagram
     end
   end
 
-  Note over Record,D: Adapter generates failure-record IDs and creation timestamps in T19/T20; records are append-only
+  Note over Record,D: T20 adapter generates UUIDs and clock timestamps; caller owns transaction completion
   Note over Operator,D: Correct the cause before requesting direct retry; no automatic replay loop
   Operator->>API: POST /failed-events/{id}/retry
   API->>D: Load selected failure (adapter lookup planned T28)

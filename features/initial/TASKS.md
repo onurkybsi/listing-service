@@ -80,8 +80,8 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   then atomically mark the reservation completed and listing sold and append its
   event. No seller identity is required; the topic consumer is deferred to T27.
 - [x] **T11 — Expire reservations.** Process a bounded skip-locked batch in one
-  transaction without a scheduler. Lock listings before reading current active
-  reservations, and recheck expiry with the configured application clock after
+  transaction without a scheduler. Lock eligible listing and active reservation
+  pairs, and recheck expiry with the configured application clock after
   locking. Reuse expiry writes in incoming operations so delayed cleanup cannot
   block availability. Cancellation and completion report expiry after cleanup
   commits. Batch failures roll back all changes; real guarantees are tested in T22.
@@ -157,7 +157,7 @@ reuse the application flows rather than duplicating business rules.
   failed-event store. Configure
   Flyway to apply migrations before database adapters are used, and verify migration
   application and validation against a clean PostgreSQL database.
-- [ ] **T20 — Generate jOOQ classes and implement repositories.** Add a repeatable
+- [x] **T20 — Generate jOOQ classes and implement repositories.** Add a repeatable
   Gradle workflow that provisions an isolated PostgreSQL database, applies the Flyway
   migrations from T19, and generates jOOQ classes from the resulting schema before
   Java compilation. Use the same migrations for runtime and code generation; write
@@ -165,15 +165,17 @@ reuse the application flows rather than duplicating business rules.
   and Spotless formatting. Verify generation from a clean checkout, then implement
   the listing, reservation, outbox and failed-event repository interfaces. The
   failed-event adapter generates record IDs and creation timestamps, preserves the
-  complete event and original contract topic, and commits inserts before returning.
+  complete event and original contract topic, and uses the caller's transaction
+  without creating an independent transaction.
   Include row locking and
-  skip-locked expiration claims that lock listings before reading current holds.
+  skip-locked expiration claims that lock both listing and reservation rows and
+  exclude concurrently superseded holds.
 - [ ] **T21 — Wire transaction adapters.** Ensure jOOQ repository and outbox
   operations share one transaction and expiry reads the configured application
   clock after locking.
 - [ ] **T22 — Verify database guarantees.** Test rollback, competing reservations and
   cancellation/completion/expiry races using real PostgreSQL connections. Verify
-  disjoint skip-locked expiry batches, fresh post-lock reservation snapshots and
+  disjoint skip-locked expiry batches, omission of concurrently superseded holds and
   whole-batch rollback when a later expiration fails.
 - [ ] **T23 — Add Kafka to Compose.** Use single-node KRaft mode, persistent storage,
   and initialization for event and dead-letter topics.

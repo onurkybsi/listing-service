@@ -19,8 +19,10 @@ public interface ReservationRepository {
    * Claims up to {@code limit} RESERVED listings with ACTIVE holds expiring at or before {@code
    * expiresAtUpperBound}, ordered by expiry then listing ID.
    *
-   * <p>In the caller's transaction, lock listings first, skipping locked rows, then read current
-   * holds. Retain locks until transaction end; callers recheck expiry with post-lock time.
+   * <p>In the caller's READ COMMITTED transaction, lock both listing and reservation rows, skipping
+   * locked rows. Concurrently superseded holds may be omitted and reconsidered in a later batch.
+   * Retain locks until transaction end; callers recheck expiry with post-lock time. Listings
+   * without a matching active expired hold are excluded.
    */
   List<ExpiringReservation> findExpiredForUpdateSkipLocked(Instant expiresAtUpperBound, int limit);
 }

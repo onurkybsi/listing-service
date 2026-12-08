@@ -1,5 +1,6 @@
 [versions]
 google-java-format = "2.0.0"
+jooq-docker = "9.0.13"
 ktfmt = "0.65"
 spring-boot = "4.2.0"
 spotless = "8.12.0"
@@ -7,16 +8,20 @@ swagger-ui = "5.32.2"
 
 [libraries]
 flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+jooq-codegen = { module = "org.jooq:jooq-codegen" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 postgresql = { module = "org.postgresql:postgresql" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 spring-boot-starter-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
+spring-boot-starter-jooq = { module = "org.springframework.boot:spring-boot-starter-jooq" }
 spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
 spring-boot-starter-webmvc-test = { module = "org.springframework.boot:spring-boot-starter-webmvc-test" }
 swagger-ui = { module = "org.webjars:swagger-ui", version.ref = "swagger-ui" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 webjars-locator-lite = { module = "org.webjars:webjars-locator-lite" }
 
 [plugins]
+jooq-docker = { id = "dev.monosoul.jooq-docker", version.ref = "jooq-docker" }
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

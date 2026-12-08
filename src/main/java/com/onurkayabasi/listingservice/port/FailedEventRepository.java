@@ -4,6 +4,9 @@ import com.onurkayabasi.listingservice.dto.FailedEvent;
 
 /** Append-only storage for failed events, preserving their original contract topics. */
 public interface FailedEventRepository {
-  /** Persists durably or throws; repeated inserts after uncertain outcomes must be safe. */
+  /**
+   * Appends in the caller's transaction or throws. The caller owns commit and rollback; repeated
+   * inserts after uncertain outcomes may append separate failure records for the same event.
+   */
   <T> void insert(FailedEvent<T> event);
 }

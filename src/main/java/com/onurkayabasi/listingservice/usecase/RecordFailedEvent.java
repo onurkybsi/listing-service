@@ -11,8 +11,8 @@ public final class RecordFailedEvent<T> {
   }
 
   /**
-   * Completes only after durable recording; persistence failures propagate. The caller owns
-   * exception classification, retries and acknowledgment.
+   * Records the failure and propagates persistence errors. The caller owns transaction completion,
+   * exception classification, retries and acknowledgment after commit.
    */
   public void execute(Command<T> command) {
     failedEventRepository.insert(

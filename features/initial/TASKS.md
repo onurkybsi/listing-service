@@ -105,9 +105,6 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   identity. Retry selected failures directly through the shared processing
   operation, returning its outcome or propagating failure to the operator;
   retain the failure record and do not republish to Kafka.
-- [ ] **T16 — Define index rebuild orchestration.** Express authoritative backfill,
-  concurrent-change capture and safe cutover through interfaces, without implementing
-  PostgreSQL scans, Kafka subscriptions or Elasticsearch alias operations yet.
 
 ## 3. Adapters and integrations
 
@@ -178,13 +175,12 @@ reuse the application flows rather than duplicating business rules.
   crash/rebalance recovery, duplicate/out-of-order delivery, permanent subclasses,
   failure-recording errors, and confirmations for expired or superseded holds.
   The payment consumer is assumed by T10 and remains unimplemented until this task.
-- [ ] **T28 — Wire background and operator adapters.** Add expiration scheduling,
-  a direct operator retry endpoint (`POST /failed-events/{id}/retry`) and index
-  rebuild commands. Load the selected failure from PostgreSQL by its record ID
+- [ ] **T28 — Wire background and operator adapters.** Add expiration scheduling
+  and a direct operator retry endpoint (`POST /failed-events/{id}/retry`).
+  Load the selected failure from PostgreSQL by its record ID
   and validate it using its original
   contract, dispatch to its typed retry flow and report the processing outcome.
-  Verify rebuilds during concurrent
-  writes and expose enough logging to diagnose stalled processing.
+  Expose enough logging to diagnose stalled processing.
 
 ## 4. Full-system verification and performance
 

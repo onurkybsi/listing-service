@@ -19,7 +19,7 @@ public final class CreateListing {
   private final OutboxRepository outboxRepository;
   private final TransactionRunner transactionRunner;
 
-  public CreateListing(
+  CreateListing(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
       Clock clock,
@@ -55,7 +55,7 @@ public final class CreateListing {
   /**
    * Validated listing input; price is expressed in the currency's minor unit.
    *
-   * @param sellerId authenticated seller identity supplied by the entrypoint
+   * @param sellerId seller identity supplied by the entrypoint
    */
   public record Command(
       UUID sellerId, String title, String description, long price, Currency currency) {}

@@ -10,7 +10,9 @@ sequenceDiagram
   participant K as Kafka
   participant ES as Elasticsearch
 
-  Seller->>API: Create or update listing
+  Seller->>API: POST /listings or PUT /listings/{id} with X-User-Id seller UUID
+  Note over Seller,API: Header identity is trusted; no authentication or HTTP authorization layer
+  Note over Seller,API: GlobalExceptionHandler maps validation to 400 and use-case failures to HTTP problem responses
   API->>API: Validate request DTO with Jakarta Bean Validation before model conversion
   API->>DB: Begin transaction
   Note over API,DB: TransactionRunner.execute commits state and outbox together or rolls back on callback failure

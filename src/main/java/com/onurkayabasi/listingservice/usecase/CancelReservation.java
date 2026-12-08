@@ -92,7 +92,7 @@ public final class CancelReservation {
     return reservation;
   }
 
-  /** Buyer identity comes from the authenticated caller; both IDs identify the targeted hold. */
+  /** Buyer identity is supplied by the entrypoint; both IDs identify the targeted hold. */
   public record Command(UUID reservationId, UUID listingId, UUID buyerId) {}
 
   public record Result(Reservation reservation) {}

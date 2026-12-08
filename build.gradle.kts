@@ -20,8 +20,9 @@ repositories {
 
 dependencies {
   implementation(platform(libs.spring.boot.bom))
-  implementation(libs.spring.boot.starter)
-  testImplementation(libs.spring.boot.starter.test)
+  implementation(libs.spring.boot.starter.validation)
+  implementation(libs.spring.boot.starter.webmvc)
+  testImplementation(libs.spring.boot.starter.webmvc.test)
   testRuntimeOnly(libs.junit.platform.launcher)
 }
 

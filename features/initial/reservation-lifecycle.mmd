@@ -10,6 +10,8 @@ sequenceDiagram
   end
   participant DB as PostgreSQL
 
+  Note over Caller,API: Cancellation uses DELETE /listings/{listingId}/reservations/{reservationId} with X-User-Id buyer UUID
+  Note over Caller,API: Header identity is trusted; GlobalExceptionHandler maps use-case failures to HTTP problem responses
   Note over API,DB: All paths lock the listing first and recheck reservation state
   Note over API,DB: TransactionRunner.execute wraps each atomic operation
   Note over API,DB: After locking, Clock.instant reads current application-server time
@@ -62,7 +64,7 @@ sequenceDiagram
     API->>DB: ReservationExpiration marks hold EXPIRED and listing AVAILABLE
     API->>DB: Increment listing version and insert release outbox event
     API->>DB: Commit expiry cleanup
-    API-->>Caller: Raise ConflictException after commit
+    API-->>Caller: HTTP 409 via GlobalExceptionHandler after expiry cleanup commits
   else Expiration batch processing
     W->>DB: Begin one bounded-batch transaction
     W->>W: Read Clock.instant for expiresAtUpperBound

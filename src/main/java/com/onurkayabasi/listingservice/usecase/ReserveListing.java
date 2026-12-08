@@ -98,7 +98,7 @@ public final class ReserveListing {
     throw new ConflictException("Listing is not available: " + listing.id());
   }
 
-  /** Buyer identity comes from the authenticated caller. */
+  /** Buyer identity is supplied by the entrypoint. */
   public record Command(UUID listingId, UUID buyerId) {}
 
   public record Result(Reservation reservation) {}

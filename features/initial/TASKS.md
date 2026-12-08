@@ -111,15 +111,35 @@ ordering here. Real locking and rollback guarantees are verified during integrat
 Add dependencies only as their adapters are implemented. Keep adapters thin and
 reuse the application flows rather than duplicating business rules.
 
-- [ ] **T17 — Add HTTP adapters.** Expose listing create/read/update, reservation
+- [x] **T17 — Add HTTP adapters.** Expose listing create/read/update, reservation
   create/cancel and separate autocomplete/search endpoints, with caller identity,
   validation and consistent errors. Sale completion is triggered by payment
   confirmation consumption in T27.
+  For operations requiring caller identity, read the user UUID from the custom
+  `X-User-Id` HTTP header and pass it as the seller or buyer ID to the use case.
+  Treat this header as the supplied identity without authentication or an HTTP
+  authorization layer. Keep existing use-case ownership and buyer checks.
+  Return HTTP 400 for a missing or malformed required user-ID header; read and
+  search endpoints do not require it.
   Validate autocomplete inputs at the controller with Jakarta Bean Validation and
   `@Validated`: nonblank query of at most 200 characters, stripped before command
   conversion, and a result limit from 1 through 10 (default 10).
   Apply the same query validation to fuzzy search, with a result limit from 1
   through 100 (default 20).
+  Centralize mapping of exceptions thrown by use cases to HTTP status codes and
+  consistent error responses in a Spring `GlobalExceptionHandler` annotated with
+  `@RestControllerAdvice`, using `@ExceptionHandler` methods. Keep HTTP concerns
+  out of use cases and application exception types.
+  Add a separate integration test class for each controller, covering every
+  endpoint through the Spring HTTP stack with mocked use cases and no external
+  services. Verify success statuses and response bodies, header-to-command identity
+  mapping, missing and malformed headers, request-body/path/query validation,
+  search defaults and bounds, and query stripping. Verify invalid requests are
+  rejected before invoking use cases. Keep exception-mapping assertions in
+  `GlobalExceptionHandlerIntegrationTest`, using a dedicated test controller to
+  cover all mappings to HTTP statuses and error responses, including framework
+  binding/validation failures and unmapped exceptions. Name tests
+  `should_Return<HttpStatus>_When_<ExpectedCase>`.
 - [ ] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
   logical replication support for Debezium.
 - [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under

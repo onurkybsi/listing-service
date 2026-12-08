@@ -5,9 +5,11 @@ sequenceDiagram
   participant ES as Elasticsearch
   participant DB as PostgreSQL
 
+  Note over UI,API: Read and search endpoints require no identity header; validation errors use GlobalExceptionHandler HTTP 400
+
   alt Buyer types into search box
     Buyer->>UI: Type query prefix
-    UI->>API: GET /listings/autocomplete?q=mount
+    UI->>API: GET /listings/autocomplete?query=mount
     API->>API: Validate nonblank query (max 200 characters), limit 1..10 (default 10); strip query
     API->>API: SearchListings.execute with Type.AUTOCOMPLETE
     API->>ES: Via ListingSearchRepository.autocompleteSearch: title prefixes, no typo correction, AVAILABLE filter
@@ -15,7 +17,7 @@ sequenceDiagram
     API-->>UI: Up to 10 listings with IDs, titles and prices
   else Buyer submits search
     Buyer->>UI: Submit query
-    UI->>API: GET /listings/search?q=mountan+bike
+    UI->>API: GET /listings/search?query=mountan+bike
     API->>API: Validate nonblank query (max 200 characters), limit 1..100 (default 20); strip query
     API->>API: SearchListings.execute with Type.FUZZY
     API->>ES: Via ListingSearchRepository.fuzzySearch: titles and descriptions, bounded fuzziness, AVAILABLE filter
@@ -23,13 +25,13 @@ sequenceDiagram
     API-->>UI: Search results
   end
 
-  Note over API,ES: T12 and T13 share SearchListings and search repository port; controller validation and HTTP T17, Elasticsearch T26 remain planned
+  Note over API,ES: T12 and T13 share SearchListings and search repository port; HTTP validation is implemented in T17; Elasticsearch remains planned T26
   Note over API,ES: Healthy-system search freshness target is within 2 seconds
   Note over API,ES: Search results may be stale and do not guarantee availability
 
   opt Buyer reserves a result
     Buyer->>UI: Select listing to reserve
-    UI->>API: Reserve listing ID
+    UI->>API: POST /listings/{listingId}/reservations with X-User-Id buyer UUID
     API->>DB: Check authoritative state and reserve in a transaction
     DB-->>API: Transaction result
     API-->>UI: Reservation confirmation or conflict

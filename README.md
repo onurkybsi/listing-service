@@ -1,12 +1,12 @@
 # Listing service
 
-Java 27 and Spring Boot application. This bootstrap starts without PostgreSQL,
-Kafka or Elasticsearch. Application flows through T11 are implemented against
-interfaces, autocomplete (T12) and fuzzy search (T13) use a search repository port,
-and event consumption (T14) writes versioned snapshots through the same repository
-port. Failure handling and direct retry (T15) use plain Java flows. Database, HTTP,
-Kafka and search adapters remain later tasks. The diagrams describe the target
-system, including those planned integrations.
+Java 27 and Spring Boot application. Application flows through T11 are implemented
+against interfaces, autocomplete (T12) and fuzzy search (T13) use a search repository
+port, and event consumption (T14) writes versioned snapshots through the same
+repository port. Failure handling and direct retry (T15) use plain Java flows.
+Spring MVC HTTP adapters (T17) expose listing, reservation and search operations.
+Database, transaction, Kafka and search infrastructure adapters remain later tasks.
+The diagrams describe the target system, including those planned integrations.
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
 required; the wrapper downloads its pinned distribution on first use.
@@ -38,7 +38,7 @@ It also removes trailing whitespace and ensures a final newline in Gradle
 properties and the version catalog. Formatting checks run automatically as part
 of `check` and `build`.
 
-Start the application:
+Once the production ports are implemented and registered, start the application:
 
 ```sh
 ./gradlew bootRun
@@ -50,15 +50,70 @@ Or run the executable archive with Java 27:
 java -jar build/libs/listing-service-es-0.0.1-SNAPSHOT.jar
 ```
 
-The bootstrap logs `Started ListingServiceApplication` and exits normally because
-no HTTP server or background scheduler is wired yet. The expiration use case is
-implemented, but it does not run automatically.
+Spring MVC now supplies an HTTP server. `UseCaseConfiguration` in the `usecase`
+package wires the six application use cases through package-private constructors
+to `ListingRepository`, `ReservationRepository`, `OutboxRepository`,
+`ListingSearchRepository`, `TransactionRunner` and the configured clock. Normal
+runtime startup requires those port beans; their infrastructure implementations
+are deferred to T20/T21/T26. Tests supply mocks and need no external services.
+The expiration use case does not run automatically; scheduling remains T28.
 
 Domain records assume semantically valid input; entrypoints validate DTOs with
 Jakarta Bean Validation before conversion, without repeating validation in the
-records. HTTP and other transport adapters will be added in later tasks. Listing, search
-projection and event payload `price` values use the currency's minor unit (for
+records. HTTP adapters validate inputs before invoking use cases; Kafka adapters
+remain later tasks. Listing, search projection and event payload `price` values use the currency's minor unit (for
 example cents for EUR or yen for JPY).
+
+HTTP endpoints use JSON and delegate to the existing use cases:
+
+| Method | Path | Successful response | User header |
+| --- | --- | --- | --- |
+| POST | `/listings` | 201, listing snapshot and Location | Required |
+| GET | `/listings/{id}` | 200, listing snapshot | None |
+| PUT | `/listings/{id}` | 200, updated listing snapshot | Required |
+| POST | `/listings/{listingId}/reservations` | 201, reservation snapshot and Location | Required |
+| DELETE | `/listings/{listingId}/reservations/{reservationId}` | 200, cancelled reservation snapshot | Required |
+| GET | `/listings/autocomplete?query=bike&limit=10` | 200, projection array | None |
+| GET | `/listings/search?query=bike&limit=20` | 200, projection array | None |
+
+Writes take the seller or buyer UUID from `X-User-Id`. This header is trusted as
+supplied; there is no authentication or HTTP authorization layer. Existing use-case
+seller-ownership and reservation-buyer checks still apply. Read and search requests
+require no identity. Payment confirmation remains a Kafka entrypoint in T27.
+
+Create and update bodies contain `title` (nonblank, at most 200 characters),
+`description` (nonblank, at most 10,000 characters), `price` (required nonnegative
+64-bit integer in currency minor units), and `currency` (required Java-supported
+ISO currency code). JSON fractional numbers are rejected for integer fields rather
+than truncated. IDs in paths and required user headers must convert to UUIDs.
+Search results retain the repository's ranking; an empty result is `[]`.
+
+`GlobalExceptionHandler` uses Spring `@RestControllerAdvice` and `@ExceptionHandler`
+to return `application/problem+json` with `title`, `status` and `detail`.
+Missing/malformed required headers, invalid IDs, invalid JSON and Bean
+Validation failures return 400 before invoking a use case. Unsupported methods and
+media types retain their HTTP status and protocol headers. Application mappings are:
+
+| Exception | HTTP status |
+| --- | --- |
+| `NotFoundException` | 404 |
+| `ForbiddenException` | 403 |
+| `ConflictException` | 409 |
+| `UnprocessableContentException` | 422 |
+| `RetryableException` | 503 |
+| Unmapped exceptions, including generic `PermanentException` | 500 |
+
+Known business errors retain their messages. Temporary and unexpected failures are
+logged and use generic response details without backend diagnostics. Use cases and
+application exception types remain independent of HTTP. Each controller has a
+separate integration test class using Spring MVC with mocked use cases to verify
+its routes, responses, identity mapping and input validation, including search
+defaults and bounds where applicable. `GlobalExceptionHandlerIntegrationTest` uses
+a dedicated test controller to verify all exception mappings, HTTP error headers,
+and generic details for internal failures. Response bodies are compared
+structurally against explicit JSON literals with JSONPath and AssertJ,
+independently of domain-object serialization. The full application startup test
+supplies mocked ports and exercises the Spring wiring.
 
 `ListingChangedEvent` carries an event ID, occurrence time and a
 dedicated `Payload` record nested in the same file. The payload contains the
@@ -173,8 +228,8 @@ transaction-boundary calls. Database implementations arrive in T21; these
 interfaces alone do not provide locking or rollback.
 
 `CreateListing.execute(Command)` creates an `AVAILABLE` listing at version `1`.
-The command carries the authenticated seller identity and validated listing fields;
-the result contains the committed listing snapshot. Inside one transaction callback,
+The command carries the seller identity supplied through `X-User-Id` and validated
+listing fields; the result contains the committed listing snapshot. Inside one transaction callback,
 the flow reads the configured clock, generates a listing ID, inserts through `ListingRepository.insert`,
 then inserts a `ListingChangedEvent` with a separate generated event ID through
 `OutboxRepository.insert`. The creation, update and event occurrence timestamps share that
@@ -182,17 +237,16 @@ time read. Prices and currencies pass through unchanged. Any failure propagates 
 the transaction boundary; the result is returned only after successful commit.
 The outbox adapter will store `listing-changed.v1` as the event contract for routing.
 These ports and the use case live under `com.onurkayabasi.listingservice` and reuse
-the existing domain and transaction types. Infrastructure and HTTP wiring
-remain later tasks.
+the existing domain and transaction types. Infrastructure adapter implementations remain later tasks.
 
 `ReadListing.execute(Command)` retrieves the authoritative listing through
 `ListingRepository.findBy(id)`, including reserved or sold listings. Missing
 listings raise `NotFoundException`; reads do not lock or change state.
 
-Autocomplete request validation is deferred to the HTTP controller in T17, using
-Jakarta Bean Validation with `@Validated`. The controller will require a nonblank
-query of at most 200 characters, strip surrounding whitespace, and accept a limit
-from 1 through 10 (default 10) before constructing the application command.
+Autocomplete request validation uses Jakarta Bean Validation with `@Validated`
+at the HTTP controller. The controller requires a nonblank query of at most 200
+characters, strips surrounding whitespace, and accepts a limit from 1 through 10
+(default 10) before constructing the application command.
 
 `SearchListings.execute(Command)` handles both search types through a nested
 `Type` enum. `AUTOCOMPLETE` delegates to `ListingSearchRepository.autocompleteSearch`
@@ -205,13 +259,13 @@ The use case preserves adapter order, returns an empty list when there are no
 matches, and propagates search failures without database reads, transactions or
 writes. Results may be stale and cannot guarantee reservation availability.
 The adapter will define bounded fuzziness and relevance scoring in T26; callers
-cannot supply tuning settings. Separate HTTP endpoints in T17 will select the
-command type and validate their respective limits.
+cannot supply tuning settings. Separate HTTP endpoints select the command type
+and validate their respective limits.
 
-As with autocomplete, search controller validation is deferred to T17 using
-Jakarta Bean Validation with `@Validated`. The controller will require a nonblank
-query of at most 200 characters, strip surrounding whitespace, and accept a limit
-from 1 through 100 (default 20). Current use-case tests verify delegation,
+As with autocomplete, search controller validation uses Jakarta Bean Validation
+with `@Validated`. The controller requires a nonblank query of at most 200
+characters, strips surrounding whitespace, and accepts a limit from 1 through 100
+(default 20). Current use-case tests verify delegation,
 preservation of ranked projections, empty results and failure propagation against
 the port. Matching, availability filtering and relevance scoring are adapter
 responsibilities to be verified against Elasticsearch in T26.
@@ -230,11 +284,11 @@ snapshot event through `OutboxRepository.insert` before returning after commit.
 Expiry release and the edit each increment the version and emit an event, in the
 same transaction with the same time read. An unexpired hold still blocks edits.
 Application exceptions carry descriptive messages without protocol-specific error
-representations; entrypoints will map them to their protocol when implemented.
+representations; `GlobalExceptionHandler` maps them to HTTP errors.
 
 `ReserveListing.execute(Command)` locks the listing, reads application-clock time,
 and creates an `ACTIVE` reservation with a 15-minute hold when the listing is
-`AVAILABLE`. The authenticated buyer identity comes from the entrypoint. In one
+`AVAILABLE`. The buyer identity comes from the entrypoint through `X-User-Id`. In one
 transaction it inserts through `ReservationRepository.insert`, changes the listing
 to `RESERVED` with an incremented version and updated timestamp, and inserts a
 snapshot event. The result contains the committed reservation and its expiry.
@@ -256,8 +310,8 @@ same transaction; real locking, rollback and uniqueness enforcement arrive with
 the persistence adapters and database integration tests.
 
 `CancelReservation.execute(Command)` targets a reservation ID and listing ID,
-with buyer identity supplied by the authenticated entrypoint. In one transaction
-it locks the listing, requires `RESERVED` status, reads its current `ACTIVE` hold,
+with buyer identity supplied through the entrypoint's `X-User-Id` header. In one
+transaction it locks the listing, requires `RESERVED` status, reads its current `ACTIVE` hold,
 and checks the requested reservation ID and buyer before reading the application
 clock and requiring the hold to be unexpired. A stale reservation ID raises
 `ConflictException`, even when the newer hold belongs to the same buyer; an

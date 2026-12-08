@@ -4,6 +4,8 @@ sequenceDiagram
   participant API as Listing service
   participant DB as PostgreSQL
 
+  Note over A,API: POST /listings/{listingId}/reservations uses trusted X-User-Id buyer UUIDs
+
   A->>API: Reserve listing
   B->>API: Reserve same listing
 
@@ -41,7 +43,7 @@ sequenceDiagram
   API->>DB: B reads current application-clock time and rechecks reservation expiry
   API->>DB: B reads RESERVED state
   API->>DB: Roll back transaction B
-  Note over API,DB: ReserveListing raises ConflictException: the HTTP entrypoint will map the error
+  Note over API,DB: ReserveListing raises ConflictException: GlobalExceptionHandler maps the error to an HTTP problem response
   API-->>B: 409 Conflict
 
   Note over DB: Partial unique index permits at most one ACTIVE reservation per listing

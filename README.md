@@ -8,6 +8,52 @@ Spring MVC HTTP adapters (T17) expose listing, reservation and search operations
 Database, transaction, Kafka and search infrastructure adapters remain later tasks.
 The diagrams describe the target system, including those planned integrations.
 
+## Local PostgreSQL
+
+Task T18 adds PostgreSQL to [compose.yml](compose.yml). With a running Docker
+runtime and Docker Compose v2, start it and wait for its health check:
+
+```sh
+docker compose up -d --wait postgres
+```
+
+The service uses the official PostgreSQL 18 image, with its named `postgres-data`
+volume mounted at `/var/lib/postgresql`, as required by the
+[official image's PostgreSQL 18 data layout](https://hub.docker.com/_/postgres).
+The major-version tag receives PostgreSQL 18 maintenance updates. The database,
+username and password are all `listing_service`, for local development. Connect
+from the host at `localhost:5432` or from future Compose services at `postgres:5432`.
+The host port binds only to loopback; set `POSTGRES_PORT` when port 5432 is occupied:
+
+```sh
+POSTGRES_PORT=55432 docker compose up -d --wait postgres
+```
+
+The health check uses TCP so the image's temporary initialization server does not
+report readiness. PostgreSQL starts with `wal_level=logical`, following the
+[logical replication requirements](https://www.postgresql.org/docs/18/logical-replication-config.html).
+Replication slot and WAL sender limits use PostgreSQL's defaults.
+The image's bootstrap user has superuser and replication privileges; the future
+local Debezium connector can use it with the built-in `pgoutput` plugin.
+Connector, publication and slot creation remain T24, after T19 adds the schema.
+Flyway migrations and application database wiring remain later tasks.
+
+Inspect readiness and replication settings:
+
+```sh
+docker compose ps
+docker compose exec -T postgres psql -U listing_service -d listing_service \
+  -c 'SHOW wal_level;' -c 'SHOW max_replication_slots;' -c 'SHOW max_wal_senders;'
+```
+
+`docker compose down` removes the container and network while retaining database
+contents, including replication slots, in the named volume. Starting the service
+again reuses that data. `docker compose down --volumes` deletes the local database
+and its replication slots when a fresh database is wanted. Neither command runs
+Flyway or starts the application, Kafka, Elasticsearch or Debezium yet.
+
+## Build and run
+
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
 required; the wrapper downloads its pinned distribution on first use.
 

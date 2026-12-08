@@ -146,7 +146,7 @@ reuse the application flows rather than duplicating business rules.
   error contracts. Package UI assets locally and load the static contract without
   generating a second specification from annotations. Keep the contract aligned
   with HTTP changes.
-- [ ] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
+- [x] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
   logical replication support for Debezium.
 - [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under
   `src/main/resources/db/migration` for the ERD tables and constraints, including

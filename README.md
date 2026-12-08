@@ -2,8 +2,8 @@
 
 Java 27 and Spring Boot application. This bootstrap starts without PostgreSQL,
 Kafka or Elasticsearch. Application flows through T11 are implemented against
-interfaces; database, HTTP, Kafka and search adapters remain later tasks.
-Autocomplete (T12) is not implemented yet. The architecture diagrams describe the
+interfaces, and autocomplete (T12) now has a use case and search repository port;
+database, HTTP, Kafka and search adapters remain later tasks. The diagrams describe the
 target system, including those planned integrations.
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
@@ -54,7 +54,7 @@ implemented, but it does not run automatically.
 
 Domain records assume semantically valid input; entrypoints validate DTOs with
 Jakarta Bean Validation before conversion, without repeating validation in the
-records. The entrypoint adapters will be added in later tasks. Listing, search
+records. HTTP and other transport adapters will be added in later tasks. Listing, search
 projection and event payload `price` values use the currency's minor unit (for
 example cents for EUR or yen for JPY).
 
@@ -100,6 +100,21 @@ remain later tasks.
 `ReadListing.execute(Command)` retrieves the authoritative listing through
 `ListingRepository.findBy(id)`, including reserved or sold listings. Missing
 listings raise `NotFoundException`; reads do not lock or change state.
+
+Autocomplete request validation is deferred to the HTTP controller in T17, using
+Jakarta Bean Validation with `@Validated`. The controller will require a nonblank
+query of at most 200 characters, strip surrounding whitespace, and accept a limit
+from 1 through 10 (default 10) before constructing the application command.
+
+`AutocompleteListings.execute(Command)` delegates to `ListingSearchRepository.autocomplete`
+and returns the matching `ListingSearchProjection` snapshots in adapter order,
+including an empty list when there are no matches. The port requires title-prefix
+matching without typo correction or description matching, an indexed `AVAILABLE`
+filter, and at most the requested result count. Search failures propagate to the
+caller. There is no database read, lock, transaction or write. Indexed results may
+be stale and cannot guarantee reservation availability. T26 implements and verifies
+these query semantics against Elasticsearch; current tests verify
+delegation against the port without external services.
 
 `UpdateListing.execute(Command)` locks through `ListingRepository.findByForUpdate(id)`
 inside one transaction and verifies seller ownership. A status switch delegates

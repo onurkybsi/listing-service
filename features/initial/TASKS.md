@@ -85,8 +85,9 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   locking. Reuse expiry writes in incoming operations so delayed cleanup cannot
   block availability. Cancellation and completion report expiry after cleanup
   commits. Batch failures roll back all changes; real guarantees are tested in T22.
-- [ ] **T12 — Implement autocomplete.** Validate and bound requests; ask a search
-  interface for available listings matching title prefixes, without typo correction.
+- [x] **T12 — Implement autocomplete.** Accept validated, bounded requests; ask a
+  search repository interface for available listings matching title prefixes,
+  without typo correction. Controller validation is deferred to T17.
 - [ ] **T13 — Implement fuzzy search.** Use the search interface for available
   listings matching titles/descriptions with typo tolerance and ranking.
 - [ ] **T14 — Implement event consumption.** Add a plain Java handler using an index
@@ -108,6 +109,9 @@ reuse the application flows rather than duplicating business rules.
   create/cancel and separate autocomplete/search endpoints, with caller identity,
   validation and consistent errors. Sale completion is triggered by payment
   confirmation consumption in T27.
+  Validate autocomplete inputs at the controller with Jakarta Bean Validation and
+  `@Validated`: nonblank query of at most 200 characters, stripped before command
+  conversion, and a result limit from 1 through 10 (default 10).
 - [ ] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
   logical replication support for Debezium.
 - [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under

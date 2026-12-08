@@ -64,6 +64,18 @@ records. HTTP adapters validate inputs before invoking use cases; Kafka adapters
 remain later tasks. Listing, search projection and event payload `price` values use the currency's minor unit (for
 example cents for EUR or yen for JPY).
 
+Swagger UI is served at `/swagger-ui.html`; the static API contract is available
+at `/openapi.yml`. The source of that contract is
+[openapi.yml](src/main/resources/static/openapi.yml). Edit this file when changing
+HTTP routes, request constraints, response fields or error contracts; documentation
+is not generated from controller annotations. The UI loads its contract and assets
+from the application, with the external Swagger validator disabled. Both
+documentation URLs require no user header, and their relative URLs support a servlet
+context path. Swagger's request forms accept `X-User-Id` as an ordinary header for
+write operations. Documented endpoint responses follow the implemented validation
+and use-case flows; framework-only statuses and speculative adapter failures are
+omitted.
+
 HTTP endpoints use JSON and delegate to the existing use cases:
 
 | Method | Path | Successful response | User header |

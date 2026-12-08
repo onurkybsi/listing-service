@@ -3,6 +3,7 @@ google-java-format = "2.0.0"
 ktfmt = "0.65"
 spring-boot = "4.2.0"
 spotless = "8.12.0"
+swagger-ui = "5.32.2"
 
 [libraries]
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
@@ -10,6 +11,8 @@ spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies"
 spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
 spring-boot-starter-webmvc-test = { module = "org.springframework.boot:spring-boot-starter-webmvc-test" }
+swagger-ui = { module = "org.webjars:swagger-ui", version.ref = "swagger-ui" }
+webjars-locator-lite = { module = "org.webjars:webjars-locator-lite" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

@@ -1,0 +1,415 @@
+openapi: 3.0.3
+info:
+  title: Listing service API
+  version: 1.0.0
+  description: Manage listings and reservations, with eventually consistent search.
+servers:
+  - url: './'
+    description: Current service base URL
+security: []
+tags:
+  - name: Listings
+  - name: Reservations
+  - name: Search
+paths:
+  /listings:
+    post:
+      tags: [Listings]
+      operationId: createListing
+      summary: Create an available listing
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        $ref: '#/components/requestBodies/ListingRequest'
+      responses:
+        '201':
+          description: Listing created
+          headers:
+            Location:
+              description: Listing URL
+              schema:
+                type: string
+              example: /listings/00000000-0000-0000-0000-000000000001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /listings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Listings]
+      operationId: readListing
+      summary: Read authoritative listing details
+      responses:
+        '200':
+          description: Listing details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Listings]
+      operationId: updateListing
+      summary: Replace a listing's editable fields
+      description: Only the seller can edit an available listing.
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        $ref: '#/components/requestBodies/ListingRequest'
+      responses:
+        '200':
+          description: Updated listing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /listings/{listingId}/reservations:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    post:
+      tags: [Reservations]
+      operationId: reserveListing
+      summary: Reserve a listing for 15 minutes
+      description: Repeated requests by the same buyer return the current unexpired reservation.
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '201':
+          description: New or existing active reservation
+          headers:
+            Location:
+              description: Reservation identifier URL
+              schema:
+                type: string
+              example: /listings/00000000-0000-0000-0000-000000000001/reservations/00000000-0000-0000-0000-000000000004
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /listings/{listingId}/reservations/{reservationId}:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+      - $ref: '#/components/parameters/ReservationId'
+    delete:
+      tags: [Reservations]
+      operationId: cancelReservation
+      summary: Cancel the buyer's current reservation
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Cancelled reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /listings/autocomplete:
+    get:
+      tags: [Search]
+      operationId: autocompleteListings
+      summary: Match available listing titles by prefix
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 10
+            default: 10
+      responses:
+        '200':
+          description: Matching listings
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 10
+                items:
+                  $ref: '#/components/schemas/SearchProjection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /listings/search:
+    get:
+      tags: [Search]
+      operationId: searchListings
+      summary: Search available listing titles and descriptions with typo tolerance
+      description: Returns matches in descending relevance order.
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Ranked listings
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 100
+                items:
+                  $ref: '#/components/schemas/SearchProjection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+components:
+  parameters:
+    UserId:
+      name: X-User-Id
+      in: header
+      required: true
+      description: Seller or buyer ID, trusted without authentication
+      schema:
+        type: string
+        format: uuid
+      example: 00000000-0000-0000-0000-000000000003
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ListingId:
+      name: listingId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ReservationId:
+      name: reservationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Query:
+      name: query
+      in: query
+      required: true
+      description: Search query; surrounding whitespace is stripped after validation
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: '\S'
+      example: bike
+  requestBodies:
+    ListingRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ListingRequest'
+          example:
+            title: Bike
+            description: Used once
+            price: 12345
+            currency: EUR
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            status: 400
+            title: Bad Request
+            detail: Invalid HTTP request
+    Forbidden:
+      description: Caller does not own the listing or reservation
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Listing not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Listing or reservation state conflicts with the request
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            status: 500
+            title: Internal Server Error
+            detail: Internal server error
+  schemas:
+    ListingRequest:
+      type: object
+      required: [title, description, price, currency]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '\S'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          pattern: '\S'
+        price:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9223372036854775807
+          description: Amount in currency minor units, such as cents for EUR
+          example: 12345
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: ISO currency code
+          example: EUR
+    ListingStatus:
+      type: string
+      enum: [AVAILABLE, RESERVED, SOLD]
+    Listing:
+      allOf:
+        - $ref: '#/components/schemas/ListingRequest'
+        - type: object
+          required: [id, sellerId, createdAt, version, status, updatedAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            sellerId:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            version:
+              type: integer
+              format: int64
+              minimum: 1
+              description: Listing revision
+            status:
+              $ref: '#/components/schemas/ListingStatus'
+            updatedAt:
+              type: string
+              format: date-time
+    Reservation:
+      type: object
+      required: [id, createdAt, listingId, buyerId, status, reservedAt, expiresAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        listingId:
+          type: string
+          format: uuid
+        buyerId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [ACTIVE, CANCELLED, EXPIRED, COMPLETED]
+        reservedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: The hold is invalid at or after this time
+        updatedAt:
+          type: string
+          format: date-time
+    SearchProjection:
+      allOf:
+        - $ref: '#/components/schemas/ListingRequest'
+        - type: object
+          required: [id, status]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [AVAILABLE]
+    Problem:
+      type: object
+      required: [status, title, detail]
+      properties:
+        status:
+          type: integer
+          format: int32
+          description: HTTP status code
+        title:
+          type: string
+        detail:
+          type: string
+        type:
+          type: string
+          format: uri
+          description: Problem type
+        instance:
+          type: string
+          format: uri-reference
+          description: Problem occurrence URI

@@ -22,6 +22,8 @@ dependencies {
   implementation(platform(libs.spring.boot.bom))
   implementation(libs.spring.boot.starter.validation)
   implementation(libs.spring.boot.starter.webmvc)
+  runtimeOnly(libs.swagger.ui)
+  runtimeOnly(libs.webjars.locator.lite)
   testImplementation(libs.spring.boot.starter.webmvc.test)
   testRuntimeOnly(libs.junit.platform.launcher)
 }

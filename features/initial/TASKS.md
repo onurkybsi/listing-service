@@ -140,6 +140,12 @@ reuse the application flows rather than duplicating business rules.
   cover all mappings to HTTP statuses and error responses, including framework
   binding/validation failures and unmapped exceptions. Name tests
   `should_Return<HttpStatus>_When_<ExpectedCase>`.
+  Expose Swagger UI at `/swagger-ui.html`, backed by a checked-in `openapi.yml`
+  served at `/openapi.yml` as the API documentation source of truth. Document all
+  operations, supplied identity headers, request constraints, response schemas and
+  error contracts. Package UI assets locally and load the static contract without
+  generating a second specification from annotations. Keep the contract aligned
+  with HTTP changes.
 - [ ] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
   logical replication support for Debezium.
 - [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under

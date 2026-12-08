@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.port;
 
-import com.onurkayabasi.domain.Reservation;
+import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.dto.ExpiringReservation;
 import java.time.Instant;
 import java.util.List;

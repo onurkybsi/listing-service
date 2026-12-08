@@ -1,4 +1,4 @@
-package com.onurkayabasi.domain;
+package com.onurkayabasi.listingservice.domain;
 
 import java.util.Currency;
 import java.util.UUID;

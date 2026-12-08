@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.port;
 
-import com.onurkayabasi.domain.ListingSearchProjection;
+import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
 import com.onurkayabasi.listingservice.exception.PermanentException;
 import com.onurkayabasi.listingservice.exception.RetryableException;

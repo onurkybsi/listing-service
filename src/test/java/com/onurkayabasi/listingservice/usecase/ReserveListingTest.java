@@ -10,12 +10,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.application.TransactionRunner;
-import com.onurkayabasi.domain.Listing;
-import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingStatus;
-import com.onurkayabasi.domain.Reservation;
-import com.onurkayabasi.domain.ReservationStatus;
+import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.domain.Listing;
+import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
+import com.onurkayabasi.listingservice.domain.ListingStatus;
+import com.onurkayabasi.listingservice.domain.Reservation;
+import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.exception.ConflictException;
 import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;

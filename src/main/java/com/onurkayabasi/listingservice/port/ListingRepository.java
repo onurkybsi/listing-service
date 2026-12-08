@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.port;
 
-import com.onurkayabasi.domain.Listing;
+import com.onurkayabasi.listingservice.domain.Listing;
 import java.util.Optional;
 import java.util.UUID;
 

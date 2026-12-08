@@ -6,11 +6,11 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import com.onurkayabasi.domain.Listing;
-import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingStatus;
-import com.onurkayabasi.domain.Reservation;
-import com.onurkayabasi.domain.ReservationStatus;
+import com.onurkayabasi.listingservice.domain.Listing;
+import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
+import com.onurkayabasi.listingservice.domain.ListingStatus;
+import com.onurkayabasi.listingservice.domain.Reservation;
+import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;

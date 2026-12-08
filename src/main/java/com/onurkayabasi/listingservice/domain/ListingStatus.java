@@ -1,4 +1,4 @@
-package com.onurkayabasi.domain;
+package com.onurkayabasi.listingservice.domain;
 
 /** Persisted listing availability; reservation expiry is rechecked by application flows. */
 public enum ListingStatus {

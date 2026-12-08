@@ -7,8 +7,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.domain.Listing;
-import com.onurkayabasi.domain.ListingStatus;
+import com.onurkayabasi.listingservice.domain.Listing;
+import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import java.time.Instant;

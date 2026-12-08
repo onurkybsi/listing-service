@@ -8,8 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.domain.ListingSearchProjection;
-import com.onurkayabasi.domain.ListingStatus;
+import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
+import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.port.ListingSearchRepository;
 import java.util.Currency;
 import java.util.List;

@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
-import com.onurkayabasi.application.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionRunner;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;

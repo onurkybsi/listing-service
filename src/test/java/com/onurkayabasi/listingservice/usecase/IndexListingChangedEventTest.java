@@ -8,9 +8,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingSearchProjection;
-import com.onurkayabasi.domain.ListingStatus;
+import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
+import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
+import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
 import com.onurkayabasi.listingservice.exception.PermanentException;
 import com.onurkayabasi.listingservice.exception.RetryableException;

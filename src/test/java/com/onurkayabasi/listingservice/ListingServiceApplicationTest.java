@@ -1,4 +1,4 @@
-package com.onurkayabasi;
+package com.onurkayabasi.listingservice;
 
 import static java.time.Clock.systemUTC;
 import static org.assertj.core.api.Assertions.assertThat;

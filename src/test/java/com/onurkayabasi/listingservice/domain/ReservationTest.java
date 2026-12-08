@@ -1,4 +1,4 @@
-package com.onurkayabasi.domain;
+package com.onurkayabasi.listingservice.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;

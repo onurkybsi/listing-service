@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
-import com.onurkayabasi.domain.Listing;
+import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import java.util.UUID;

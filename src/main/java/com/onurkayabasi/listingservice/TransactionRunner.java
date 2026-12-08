@@ -1,4 +1,4 @@
-package com.onurkayabasi.application;
+package com.onurkayabasi.listingservice;
 
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;

@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
-import com.onurkayabasi.domain.ListingSearchProjection;
+import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
 import com.onurkayabasi.listingservice.port.ListingSearchRepository;
 import java.util.List;
 

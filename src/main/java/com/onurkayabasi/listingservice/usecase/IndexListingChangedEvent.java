@@ -1,7 +1,7 @@
 package com.onurkayabasi.listingservice.usecase;
 
-import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingSearchProjection;
+import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
+import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
 import com.onurkayabasi.listingservice.port.ListingSearchRepository;
 

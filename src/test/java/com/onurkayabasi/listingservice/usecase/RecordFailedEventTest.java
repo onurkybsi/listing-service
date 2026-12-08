@@ -7,8 +7,8 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingStatus;
+import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
+import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.dto.FailedEvent;
 import com.onurkayabasi.listingservice.exception.PermanentException;
 import com.onurkayabasi.listingservice.exception.RetryableException;

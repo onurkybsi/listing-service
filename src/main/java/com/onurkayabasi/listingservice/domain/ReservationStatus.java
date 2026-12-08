@@ -1,4 +1,4 @@
-package com.onurkayabasi.domain;
+package com.onurkayabasi.listingservice.domain;
 
 /**
  * Persisted reservation lifecycle state; an active state alone does not guarantee an unexpired

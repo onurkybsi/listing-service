@@ -1,4 +1,4 @@
-package com.onurkayabasi;
+package com.onurkayabasi.listingservice;
 
 import static org.springframework.boot.SpringApplication.run;
 

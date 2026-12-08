@@ -2,11 +2,11 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.application.TransactionRunner;
-import com.onurkayabasi.domain.Listing;
-import com.onurkayabasi.domain.ListingChangedEvent;
-import com.onurkayabasi.domain.ListingStatus;
-import com.onurkayabasi.domain.Reservation;
+import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.domain.Listing;
+import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
+import com.onurkayabasi.listingservice.domain.ListingStatus;
+import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.exception.ConflictException;
 import com.onurkayabasi.listingservice.exception.ForbiddenException;
 import com.onurkayabasi.listingservice.exception.NotFoundException;

@@ -148,7 +148,7 @@ reuse the application flows rather than duplicating business rules.
   with HTTP changes.
 - [x] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
   logical replication support for Debezium.
-- [ ] **T19 — Add Flyway migrations.** Add versioned SQL migrations under
+- [x] **T19 — Add Flyway migrations.** Add versioned SQL migrations under
   `src/main/resources/db/migration` for the ERD tables and constraints, including
   one active reservation per listing and the generic `failed_event` store with
   its own UUID primary key, original contract topic, JSONB event payload and error

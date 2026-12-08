@@ -10,7 +10,7 @@ sequenceDiagram
   participant K as Kafka
   participant ES as Elasticsearch
 
-  Note over DB: T18 Compose provides PostgreSQL 18 with persistent storage, TCP readiness and logical WAL; schema and connector follow in T19/T24
+  Note over DB: T18 Compose provides PostgreSQL 18 with persistent storage, TCP readiness and logical WAL; T19 Flyway migrates before database access; connector follows in T24
   Seller->>API: POST /listings or PUT /listings/{id} with X-User-Id seller UUID
   Note over Seller,API: Header identity is trusted; no authentication or HTTP authorization layer
   Note over Seller,API: GlobalExceptionHandler maps validation to 400 and use-case failures to HTTP problem responses

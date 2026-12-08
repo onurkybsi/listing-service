@@ -5,7 +5,8 @@ against interfaces, autocomplete (T12) and fuzzy search (T13) use a search repos
 port, and event consumption (T14) writes versioned snapshots through the same
 repository port. Failure handling and direct retry (T15) use plain Java flows.
 Spring MVC HTTP adapters (T17) expose listing, reservation and search operations.
-Database, transaction, Kafka and search infrastructure adapters remain later tasks.
+PostgreSQL Compose setup (T18) and Flyway schema migrations (T19) are implemented.
+Repository, transaction, Kafka and search infrastructure adapters remain later tasks.
 The diagrams describe the target system, including those planned integrations.
 
 ## Local PostgreSQL
@@ -35,8 +36,8 @@ report readiness. PostgreSQL starts with `wal_level=logical`, following the
 Replication slot and WAL sender limits use PostgreSQL's defaults.
 The image's bootstrap user has superuser and replication privileges; the future
 local Debezium connector can use it with the built-in `pgoutput` plugin.
-Connector, publication and slot creation remain T24, after T19 adds the schema.
-Flyway migrations and application database wiring remain later tasks.
+Connector, publication and slot creation remain T24.
+The schema is managed by Flyway; see the migration workflow below.
 
 Inspect readiness and replication settings:
 
@@ -52,12 +53,48 @@ again reuses that data. `docker compose down --volumes` deletes the local databa
 and its replication slots when a fresh database is wanted. Neither command runs
 Flyway or starts the application, Kafka, Elasticsearch or Debezium yet.
 
+## Database migrations
+
+Versioned SQL files in [db/migration](src/main/resources/db/migration) are the
+schema source of truth. `V1__create_listing_schema.sql` creates `listing`,
+`reservation`, `outbox_event` and `failed_event`, matching the ERD. Mutable tables
+have `created_at` and `updated_at` immediately after their primary key; the
+append-only outbox and failure store have only `created_at`.
+
+Foreign keys keep reservations and outbox events associated with a listing.
+A partial unique index permits only one `ACTIVE` reservation per listing,
+including an expired hold pending cleanup. Closed holds remain as history.
+A second partial index supports selecting active holds by expiry and listing ID.
+Check constraints enforce lifecycle statuses, nonnegative prices, positive listing
+and outbox versions, three-letter uppercase currency codes and expiry after the
+reservation time. Outbox events are unique by listing and version. The generic
+failure store gives each recording its own UUID, retaining the original topic,
+complete event JSON and diagnostic without coupling it to a listing or deduplicating
+repeated failures.
+
+Spring Boot's Flyway starter applies and validates migrations at startup using
+the configured data source. Its database initialization ordering makes migrations
+run before JDBC operations and future jOOQ `DSLContext` beans are initialized.
+Custom beans that access the database during initialization must use
+`@DependsOnDatabaseInitialization`, following
+[Spring Boot's initialization guidance](https://docs.spring.io/spring-boot/how-to/data-initialization.html).
+The default JDBC URL is `jdbc:postgresql://localhost:5432/listing_service`, using
+the local Compose credentials; `POSTGRES_PORT` also changes the application's default
+port. Override `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and
+`SPRING_DATASOURCE_PASSWORD` for other environments. Repository and transaction
+adapters remain T20/T21, so the complete application still requires their port beans.
+Schema changes belong in new versioned migrations; do not edit an applied migration.
+
+Migration application, validation and constraints were verified against a clean
+PostgreSQL 18 instance during T19 implementation. The current test suite covers
+application flows and HTTP adapters without external services.
+
 ## Build and run
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
 required; the wrapper downloads its pinned distribution on first use.
 
-Build and run the startup test:
+Build and run the tests:
 
 ```sh
 ./gradlew clean build

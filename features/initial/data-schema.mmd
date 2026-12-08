@@ -9,21 +9,21 @@ erDiagram
     uuid seller_id
     text title
     text description
-    bigint price "Minor units of currency"
-    text currency
-    text status
-    bigint version
+    bigint price "Nonnegative minor units of currency"
+    text currency "Three uppercase letters"
+    text status "AVAILABLE, RESERVED or SOLD"
+    bigint version "Positive revision"
   }
 
   RESERVATION {
     uuid id PK
     timestamptz created_at
     timestamptz updated_at
-    uuid listing_id FK
+    uuid listing_id FK "Unique where status is ACTIVE"
     uuid buyer_id
-    text status
+    text status "ACTIVE, CANCELLED, COMPLETED or EXPIRED"
     timestamptz reserved_at
-    timestamptz expires_at
+    timestamptz expires_at "After reserved_at; active expiry index with listing_id"
   }
 
   OUTBOX_EVENT {
@@ -31,7 +31,7 @@ erDiagram
     timestamptz created_at
     uuid aggregate_id FK
     text aggregate_type
-    bigint aggregate_version
+    bigint aggregate_version "Positive; unique with aggregate_id"
     text event_type "Versioned contract for topic routing"
     jsonb payload
   }

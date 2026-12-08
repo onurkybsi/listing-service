@@ -20,8 +20,11 @@ repositories {
 
 dependencies {
   implementation(platform(libs.spring.boot.bom))
+  implementation(libs.spring.boot.starter.flyway)
   implementation(libs.spring.boot.starter.validation)
   implementation(libs.spring.boot.starter.webmvc)
+  runtimeOnly(libs.flyway.database.postgresql)
+  runtimeOnly(libs.postgresql)
   runtimeOnly(libs.swagger.ui)
   runtimeOnly(libs.webjars.locator.lite)
   testImplementation(libs.spring.boot.starter.webmvc.test)

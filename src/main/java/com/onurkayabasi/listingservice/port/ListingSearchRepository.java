@@ -1,10 +1,23 @@
 package com.onurkayabasi.listingservice.port;
 
 import com.onurkayabasi.domain.ListingSearchProjection;
+import com.onurkayabasi.listingservice.dto.IndexingResult;
 import java.util.List;
 
-/** Queries an eventually consistent index; reservations must verify authoritative availability. */
+/**
+ * Queries and writes an eventually consistent listing index. Reservations must verify authoritative
+ * availability.
+ */
 public interface ListingSearchRepository {
+  /**
+   * Atomically creates the document or replaces it only with a strictly newer listing version.
+   * Retains unavailable snapshots to prevent stale events from restoring availability.
+   *
+   * @return applied, or duplicate/older only when an equal or newer stored version is verified
+   * @throws RuntimeException if indexing fails, including when a timeout leaves the write uncertain
+   */
+  IndexingResult apply(ListingSearchProjection listing, long version);
+
   /**
    * Returns up to {@code limit} indexed {@code AVAILABLE} listings matching title prefixes, without
    * typo correction or description matching.

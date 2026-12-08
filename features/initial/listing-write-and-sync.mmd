@@ -3,6 +3,7 @@ sequenceDiagram
   box Listing service
     participant API as Listing API
     participant Consumer as Kafka consumer
+    participant Handler as ConsumeListingChangedEvent
   end
   participant DB as PostgreSQL
   participant CDC as Debezium
@@ -47,6 +48,10 @@ sequenceDiagram
   CDC->>K: Publish event keyed by listing ID
   Note over CDC,K: Compatible changes stay in the topic: breaking changes use a new topic
   K->>Consumer: Deliver event
-  Consumer->>ES: Apply document using listing ID and external version
-  ES-->>Consumer: Applied or already superseded
+  Consumer->>Handler: Execute with validated event
+  Handler->>ES: Via ListingSearchRepository.apply: full document using listing ID and version
+  Note over Handler,ES: Atomic replacement only by a strictly newer version, retaining unavailable states
+  ES-->>Handler: Applied or verified DuplicateOrOlder
+  Handler-->>Consumer: Complete successfully
+  Note over Consumer,Handler: Indexing exceptions propagate to the indexing-failure-and-recovery flow
   Consumer->>K: Commit processed offset

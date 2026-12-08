@@ -2,33 +2,47 @@ sequenceDiagram
   participant K as Kafka
   box Listing service
     participant Consumer as Kafka consumer
+    participant Handler as ConsumeListingChangedEvent
   end
   participant ES as Elasticsearch
   participant D as Dead-letter topic
   actor Operator
 
   K->>Consumer: Deliver listing event
-  Consumer->>ES: Apply document with external listing version
+  Consumer->>Handler: Execute with validated event
+  Handler->>ES: Via ListingSearchRepository.apply: full snapshot with listing ID and version
+  Note over Handler,ES: T14 completes successfully or propagates exceptions; atomic version enforcement arrives in T26
+  Note over Handler,ES: Retain RESERVED and SOLD snapshots; only strictly newer versions replace documents
+  Note over Consumer,Handler: Handler attempts once; T15 failure/replay flows and T27 Kafka acknowledgment remain planned
 
   alt Success or verified duplicate or older version
-    ES-->>Consumer: Applied or external version conflict
+    ES-->>Handler: Applied or verified DuplicateOrOlder
+    Handler-->>Consumer: Complete successfully
     Consumer->>K: Commit processed offset
   else Temporary failure
-    ES-->>Consumer: Timeout or transient error
+    ES-->>Handler: Throw indexing exception for temporary failure
+    Handler-->>Consumer: Propagate exception unchanged
     Note over Consumer: Keep failed and subsequent offsets uncommitted in this partition
     loop Retry with backoff until success or superseded
-      Consumer->>ES: Retry versioned document
-      ES-->>Consumer: Result
+      Consumer->>Handler: Retry event
+      Handler->>ES: Via ListingSearchRepository.apply: versioned document
+      ES-->>Handler: Successful IndexingResult or exception
+      Handler-->>Consumer: Complete successfully or propagate exception unchanged
     end
     Consumer->>K: Commit processed offset
   else Permanent failure
-    ES-->>Consumer: Invalid document or mapping error
+    ES-->>Handler: Throw indexing exception for document/mapping failure
+    Handler-->>Consumer: Propagate exception unchanged
     Consumer->>D: Publish failed event, error and original topic
     D-->>Consumer: Acknowledge durable publication
     Consumer->>K: Commit processed offset
     Note over Operator,D: Alert operator for investigation
     Operator->>D: Inspect failed event
     Operator->>Consumer: Request replay after correction with original topic contract
-    Consumer->>ES: Reapply document with external listing version
-    ES-->>Consumer: Applied or already superseded
+    Consumer->>Handler: Replay validated event
+    Handler->>ES: Via ListingSearchRepository.apply: versioned document
+    ES-->>Handler: Applied or DuplicateOrOlder
+    Handler-->>Consumer: Complete successfully
   end
+
+  Note over Consumer,Handler: T15 classifies exceptions as retryable or permanent; exceptions never imply successful handling

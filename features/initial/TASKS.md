@@ -92,10 +92,12 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   listings matching titles/descriptions with typo tolerance and ranking. Share
   `SearchListings` with autocomplete, selecting behavior through its nested `Type`
   enum while retaining separate endpoints and repository methods.
-- [ ] **T14 — Implement event consumption.** Add a plain Java handler using an index
-  interface; distinguish applied, duplicate/older, retryable and permanent outcomes.
+- [x] **T14 — Implement event consumption.** Add a plain Java handler using
+  `ListingSearchRepository` for versioned indexing; treat applied or duplicate/older
+  results as successful completion and propagate indexing failures as exceptions.
 - [ ] **T15 — Define failure and replay flows.** Express retry/dead-letter handling
-  and replay through interfaces. Require durable failure recording before an event
+  and replay through interfaces, classifying indexing exceptions into retryable and
+  permanent failures. Require durable failure recording before an event
   can be considered handled; preserve original topic/contract identity for replay
   and leave Kafka acknowledgment to its adapter.
 - [ ] **T16 — Define index rebuild orchestration.** Express authoritative backfill,

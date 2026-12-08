@@ -2,9 +2,10 @@
 
 Java 27 and Spring Boot application. This bootstrap starts without PostgreSQL,
 Kafka or Elasticsearch. Application flows through T11 are implemented against
-interfaces, and autocomplete (T12) and fuzzy search (T13) use a search repository port;
-database, HTTP, Kafka and search adapters remain later tasks. The diagrams describe the
-target system, including those planned integrations.
+interfaces, autocomplete (T12) and fuzzy search (T13) use a search repository port,
+and event consumption (T14) writes versioned snapshots through the same repository
+port. Database, HTTP, Kafka and search adapters remain later tasks. The diagrams
+describe the target system, including those planned integrations.
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
 required; the wrapper downloads its pinned distribution on first use.
@@ -75,6 +76,28 @@ the versioned contract used for topic routing. Dead-letter records and replay mu
 preserve the original topic to identify the contract. The event has no schema
 version field; the payload's `version` tracks listing revisions for stale-update
 protection.
+
+`ConsumeListingChangedEvent.execute(Command)` accepts a validated event, copies its
+full payload into a `ListingSearchProjection`, and calls `ListingSearchRepository.apply` once
+with the payload's listing version. Event identity and occurrence time do not
+determine document identity or ordering. Reserved and sold snapshots are also
+indexed so stale available events cannot restore availability.
+
+The repository port requires atomic creation or replacement only by a strictly newer
+listing version, including during concurrent attempts. It returns an
+`IndexingResult`: `Applied` or `DuplicateOrOlder` (only after verifying an equal or
+newer stored version). Indexing failures are thrown as exceptions with diagnostic
+information for retry/dead-letter handling. The handler treats both results as successful completion, returns `void`,
+and propagates indexing exceptions unchanged.
+It performs no database reads, transactions, retries or acknowledgments.
+
+Tests verify payload mapping for every availability state, both successful outcomes
+and exception propagation against the port.
+Atomic version enforcement belongs to the Elasticsearch adapter in T26. Retry,
+durable failure recording and replay flows arrive in T15, including classification
+of exceptions into retryable and permanent failures. An exception does not mean an
+event has been durably handled. Kafka validation and offset
+acknowledgment remain in T27.
 
 Application flows use `TransactionRunner.execute` to keep repository changes and
 outbox inserts in one atomic operation. Its synchronous callback runs once; its

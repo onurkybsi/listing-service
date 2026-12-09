@@ -16,8 +16,8 @@ sequenceDiagram
   Note over Seller,API: GlobalExceptionHandler maps validation to 400 and use-case failures to HTTP problem responses
   API->>API: Validate request DTO with Jakarta Bean Validation before model conversion
   API->>DB: Begin transaction
-  Note over API,DB: T20 jOOQ adapters use the Spring-managed connection; TransactionRunner wiring follows in T21
-  Note over API,DB: TransactionRunner.execute commits state and outbox together or rolls back on callback failure
+  Note over API,DB: T21 TransactionalExecutorSpringImpl uses Spring TransactionTemplate at READ COMMITTED; jOOQ state and outbox writes share its connection
+  Note over API,DB: TransactionalExecutor.execute commits state and outbox together or rolls back on callback failure
 
   opt Existing listing
     API->>DB: Lock listing via ListingRepository.findByForUpdate(id)

@@ -7,7 +7,8 @@ repository port. Failure handling and direct retry (T15) use plain Java flows.
 Spring MVC HTTP adapters (T17) expose listing, reservation and search operations.
 PostgreSQL Compose setup (T18) and Flyway schema migrations (T19) are implemented.
 jOOQ generation and PostgreSQL repository adapters (T20) are implemented.
-Transaction, Kafka and search infrastructure adapters remain later tasks.
+Spring transaction wiring (T21) is implemented. Kafka and search infrastructure
+adapters remain later tasks.
 The diagrams describe the target system, including those planned integrations.
 
 ## Local PostgreSQL
@@ -89,7 +90,7 @@ The default JDBC URL is `jdbc:postgresql://localhost:5432/listing_service`, usin
 the local Compose credentials; `POSTGRES_PORT` also changes the application's default
 port. Override `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and
 `SPRING_DATASOURCE_PASSWORD` for other environments. The complete application still
-requires transaction and search port implementations from T21/T26.
+requires the search port implementation from T26.
 Schema changes belong in new versioned migrations; do not edit an applied migration.
 
 Migration application, validation and constraints were verified against a clean
@@ -169,8 +170,10 @@ claims, routing metadata, generic JSON preservation, caller-controlled rollback
 and database failures. The application-flow and HTTP tests run in `test`;
 `databaseTest` is an explicit additional check. Docker is needed whenever source
 generation runs and for every database test run; neither workflow uses the Compose
-database. Application `TransactionRunner` wiring remains T21, and full business-flow
-rollback and concurrency race verification remains T22.
+database. Transaction wiring tests also verify commit visibility, rollback across
+state and outbox writes, null-result commits, nested-boundary rejection, and expiry
+clock reads while database locks are held. Full business-flow race and whole-batch
+rollback verification remains T22.
 
 ## Build and run
 
@@ -218,11 +221,11 @@ java -jar build/libs/listing-service-es-0.0.1-SNAPSHOT.jar
 ```
 
 Spring MVC now supplies an HTTP server. `UseCaseConfiguration` in the `usecase`
-package wires the six application use cases through package-private constructors
+package wires the eight application use cases through package-private constructors
 to `ListingRepository`, `ReservationRepository`, `OutboxRepository`,
-`ListingSearchRepository`, `TransactionRunner` and the configured clock. Normal
+`ListingSearchRepository`, `TransactionalExecutor` and the configured clock. Normal
 runtime startup requires those port beans. PostgreSQL repository beans are supplied
-by T20; transaction and search implementations remain T21/T26. The flow and HTTP
+by T20 and the transaction adapter by T21; search remains T26. The flow and HTTP
 tests use mocks, while repository tests use isolated PostgreSQL instances.
 The expiration use case does not run automatically; scheduling remains T28.
 
@@ -402,13 +405,20 @@ Kafka delivery classification, retry/redelivery, recovery failure and acknowledg
 checks remain T27, alongside malformed-message dead-letter publication. Elasticsearch
 version enforcement remains T26; PostgreSQL failure persistence is implemented in T20.
 
-Application flows use `TransactionRunner.execute` to keep repository changes and
+Application flows use `TransactionalExecutor.execute` to keep repository changes and
 outbox inserts in one atomic operation. Its synchronous callback runs once; its
 result is returned after commit, and failures propagate with rollback on callback
 failure. Callback results may be null; a null result still commits successfully.
 Callbacks must not contain nontransactional side effects or nested
-transaction-boundary calls. Database implementations arrive in T21; these
-interfaces alone do not provide locking or rollback.
+transaction-boundary calls. `TransactionalExecutorSpringImpl` uses Spring's
+`TransactionTemplate` at READ COMMITTED isolation with the auto-configured JDBC
+transaction manager. Spring Boot's transaction-aware jOOQ connection provider
+binds listing, reservation, outbox and failure-store operations to the same
+connection for the synchronous callback. Locks remain held until commit or
+rollback. An enclosing transaction is rejected so the boundary cannot return
+before its commit. The callback runs once without retries; commit failures
+propagate. The adapter does not read or cache time: use cases retain their
+post-lock reads of the configured application clock.
 
 `CreateListing.execute(Command)` creates an `AVAILABLE` listing at version `1`.
 The command carries the seller identity supplied through `X-User-Id` and validated
@@ -420,7 +430,7 @@ time read. Prices and currencies pass through unchanged. Any failure propagates 
 the transaction boundary; the result is returned only after successful commit.
 `ListingChangedEvent.toOutboxEntry()` supplies `listing-changed.v1` as the event contract for routing.
 These ports and the use case live under `com.onurkayabasi.listingservice` and reuse
-the existing domain and transaction types. Infrastructure adapter implementations remain later tasks.
+the existing domain and transaction types. Kafka and search adapter implementations remain later tasks.
 
 `ReadListing.execute(Command)` retrieves the authoritative listing through
 `ListingRepository.findBy(id)`, including reserved or sold listings. Missing
@@ -489,8 +499,9 @@ in the same transaction. A `RESERVED` listing without an active hold violates th
 state invariant and raises `IllegalStateException`. The flow switches on listing
 status and delegates creation, retries and sold-listing rejection to private methods.
 The repository interface requires the caller to hold the listing lock in the
-same transaction; real locking, rollback and uniqueness enforcement arrive with
-the persistence adapters and database integration tests.
+same transaction. PostgreSQL adapters provide locking and uniqueness enforcement;
+the Spring transaction adapter provides commit and rollback. Broader race tests
+remain T22.
 
 `CancelReservation.execute(Command)` targets a reservation ID and listing ID,
 with buyer identity supplied through the entrypoint's `X-User-Id` header. In one

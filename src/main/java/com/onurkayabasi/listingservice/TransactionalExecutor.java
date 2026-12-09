@@ -4,7 +4,7 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /** Executes application work atomically without exposing infrastructure transaction APIs. */
-public interface TransactionRunner {
+public interface TransactionalExecutor {
   /**
    * Executes {@code work} once, synchronously, in a transaction and returns its result only after a
    * successful commit. All repository and outbox operations invoked by the callback must share that

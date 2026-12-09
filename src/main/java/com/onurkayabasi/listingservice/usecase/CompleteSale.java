@@ -2,7 +2,7 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
@@ -22,27 +22,27 @@ public final class CompleteSale {
   private final OutboxRepository outboxRepository;
   private final ReservationExpiration reservationExpiration;
   private final ReservationRepository reservationRepository;
-  private final TransactionRunner transactionRunner;
+  private final TransactionalExecutor transactionalExecutor;
 
   CompleteSale(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
       ReservationRepository reservationRepository,
       Clock clock,
-      TransactionRunner transactionRunner) {
+      TransactionalExecutor transactionalExecutor) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
     this.reservationExpiration =
         new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
     this.reservationRepository = reservationRepository;
     this.clock = clock;
-    this.transactionRunner = transactionRunner;
+    this.transactionalExecutor = transactionalExecutor;
   }
 
   /** Completes a payment-confirmed hold; expiry cleanup commits before an expiry conflict. */
   public Result execute(Command command) {
     @Nullable Result result =
-        transactionRunner.execute(() -> {
+        transactionalExecutor.execute(() -> {
           var listing = lockReservedListing(command);
           var reservation = findReservation(command, listing);
           var now = clock.instant();

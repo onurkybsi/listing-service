@@ -7,7 +7,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
@@ -34,14 +34,14 @@ final class CreateListingTest {
   @InjectMocks private CreateListing createListing;
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
-  @Mock private TransactionRunner transactionRunner;
+  @Mock private TransactionalExecutor transactionalExecutor;
 
   @ParameterizedTest
   @ValueSource(strings = {"EUR", "JPY", "KWD"})
   void should_InsertListingAndInitialEventInTransaction_When_InputIsValid(String currencyCode) {
     // given
     var command = command(currencyCode);
-    when(transactionRunner.execute(any()))
+    when(transactionalExecutor.execute(any()))
         .thenAnswer(invocation -> invocation.<Supplier<CreateListing.Result>>getArgument(0).get());
     when(clock.instant()).thenReturn(TIMESTAMP);
 
@@ -63,8 +63,8 @@ final class CreateListingTest {
             TIMESTAMP);
     assertThat(actual).isEqualTo(new CreateListing.Result(expected));
     assertThat(actual.listing().id()).isNotNull();
-    var order = inOrder(transactionRunner, clock, listingRepository, outboxRepository);
-    order.verify(transactionRunner).execute(any());
+    var order = inOrder(transactionalExecutor, clock, listingRepository, outboxRepository);
+    order.verify(transactionalExecutor).execute(any());
     order.verify(clock).instant();
     order.verify(listingRepository).insert(expected);
     order
@@ -76,7 +76,7 @@ final class CreateListingTest {
                   .isEqualTo(ListingChangedEvent.from(entry.id(), expected).toOutboxEntry());
               return true;
             }));
-    verifyNoMoreInteractions(transactionRunner, clock, listingRepository, outboxRepository);
+    verifyNoMoreInteractions(transactionalExecutor, clock, listingRepository, outboxRepository);
   }
 
   private static CreateListing.Command command(String currencyCode) {

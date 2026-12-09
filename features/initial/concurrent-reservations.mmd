@@ -12,9 +12,9 @@ sequenceDiagram
   API->>DB: Transaction A begins and locks listing
   API->>DB: Transaction B begins and requests same lock
   Note over DB: Transaction B waits
-  Note over API,DB: Each TransactionRunner callback reads Clock.instant after acquiring its lock
+  Note over API,DB: Each TransactionalExecutor callback reads Clock.instant after acquiring its lock
   Note over API,DB: ReserveListing uses ListingRepository.findByForUpdate: missing listing raises NotFoundException
-  Note over API,DB: Caller supplies the transaction; T20 adapters do not check transaction state
+  Note over API,DB: T21 Spring transaction adapter retains locks through commit or rollback; repository adapters use its connection
 
   opt Same buyer retries an unexpired hold on a RESERVED listing
     API->>DB: Read ACTIVE hold through ReservationRepository.findActiveBy(listingId)

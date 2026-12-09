@@ -172,7 +172,7 @@ reuse the application flows rather than duplicating business rules.
   Include row locking and
   skip-locked expiration claims that lock both listing and reservation rows and
   exclude concurrently superseded holds.
-- [ ] **T21 — Wire transaction adapters.** Ensure jOOQ repository and outbox
+- [x] **T21 — Wire transaction adapters.** Ensure jOOQ repository and outbox
   operations share one transaction and expiry reads the configured application
   clock after locking.
 - [ ] **T22 — Verify database guarantees.** Test rollback, competing reservations and

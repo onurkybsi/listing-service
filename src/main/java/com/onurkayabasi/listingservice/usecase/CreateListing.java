@@ -2,7 +2,7 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
@@ -17,22 +17,22 @@ public final class CreateListing {
   private final Clock clock;
   private final ListingRepository listingRepository;
   private final OutboxRepository outboxRepository;
-  private final TransactionRunner transactionRunner;
+  private final TransactionalExecutor transactionalExecutor;
 
   CreateListing(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
       Clock clock,
-      TransactionRunner transactionRunner) {
+      TransactionalExecutor transactionalExecutor) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
     this.clock = clock;
-    this.transactionRunner = transactionRunner;
+    this.transactionalExecutor = transactionalExecutor;
   }
 
   /** Inserts listing and initial event atomically using one application-clock timestamp. */
   public Result execute(Command command) {
-    return transactionRunner.execute(() -> {
+    return transactionalExecutor.execute(() -> {
       var now = clock.instant();
       var listing =
           new Listing(

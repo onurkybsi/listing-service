@@ -62,7 +62,8 @@ abstract class PostgresIntegrationTest {
     ListingRepositoryJooqImpl.class,
     ReservationRepositoryJooqImpl.class,
     OutboxRepositoryJooqImpl.class,
-    FailedEventRepositoryJooqImpl.class
+    FailedEventRepositoryJooqImpl.class,
+    TransactionalExecutorSpringImpl.class
   })
   static final class DatabaseConfiguration {
     @Bean

@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.ListingSearchRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
@@ -10,8 +10,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Wires package-local use-case constructors to ports; transaction and search implementations remain
- * later adapter tasks.
+ * Wires package-local use-case constructors to repository ports, the transaction adapter and the
+ * configured application clock; the search implementation remains a later adapter task.
  */
 @Configuration(proxyBeanMethods = false)
 final class UseCaseConfiguration {
@@ -21,8 +21,18 @@ final class UseCaseConfiguration {
       OutboxRepository outbox,
       ReservationRepository reservations,
       Clock clock,
-      TransactionRunner transactions) {
+      TransactionalExecutor transactions) {
     return new CancelReservation(listings, outbox, reservations, clock, transactions);
+  }
+
+  @Bean
+  static CompleteSale completeSale(
+      ListingRepository listings,
+      OutboxRepository outbox,
+      ReservationRepository reservations,
+      Clock clock,
+      TransactionalExecutor transactions) {
+    return new CompleteSale(listings, outbox, reservations, clock, transactions);
   }
 
   @Bean
@@ -30,8 +40,18 @@ final class UseCaseConfiguration {
       ListingRepository listings,
       OutboxRepository outbox,
       Clock clock,
-      TransactionRunner transactions) {
+      TransactionalExecutor transactions) {
     return new CreateListing(listings, outbox, clock, transactions);
+  }
+
+  @Bean
+  static ExpireReservations expireReservations(
+      ListingRepository listings,
+      OutboxRepository outbox,
+      ReservationRepository reservations,
+      Clock clock,
+      TransactionalExecutor transactions) {
+    return new ExpireReservations(listings, outbox, reservations, clock, transactions);
   }
 
   @Bean
@@ -45,7 +65,7 @@ final class UseCaseConfiguration {
       OutboxRepository outbox,
       ReservationRepository reservations,
       Clock clock,
-      TransactionRunner transactions) {
+      TransactionalExecutor transactions) {
     return new ReserveListing(listings, outbox, reservations, clock, transactions);
   }
 
@@ -60,7 +80,7 @@ final class UseCaseConfiguration {
       OutboxRepository outbox,
       ReservationRepository reservations,
       Clock clock,
-      TransactionRunner transactions) {
+      TransactionalExecutor transactions) {
     return new UpdateListing(listings, outbox, reservations, clock, transactions);
   }
 }

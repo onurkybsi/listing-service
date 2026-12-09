@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
@@ -10,23 +10,23 @@ public final class ExpireReservations {
   private final Clock clock;
   private final ReservationExpiration reservationExpiration;
   private final ReservationRepository reservationRepository;
-  private final TransactionRunner transactionRunner;
+  private final TransactionalExecutor transactionalExecutor;
 
   ExpireReservations(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
       ReservationRepository reservationRepository,
       Clock clock,
-      TransactionRunner transactionRunner) {
+      TransactionalExecutor transactionalExecutor) {
     this.reservationExpiration =
         new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
     this.reservationRepository = reservationRepository;
     this.clock = clock;
-    this.transactionRunner = transactionRunner;
+    this.transactionalExecutor = transactionalExecutor;
   }
 
   public Result execute(Command command) {
-    return transactionRunner.execute(() -> {
+    return transactionalExecutor.execute(() -> {
       var expiring =
           reservationRepository.findExpiredForUpdateSkipLocked(clock.instant(), command.limit());
       expiring.forEach(e ->

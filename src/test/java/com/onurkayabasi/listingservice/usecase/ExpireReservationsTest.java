@@ -13,7 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
@@ -54,11 +54,11 @@ final class ExpireReservationsTest {
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
   @Mock private ReservationRepository reservationRepository;
-  @Mock private TransactionRunner transactionRunner;
+  @Mock private TransactionalExecutor transactionalExecutor;
 
   @BeforeEach
   void setUp() {
-    when(transactionRunner.execute(any()))
+    when(transactionalExecutor.execute(any()))
         .thenAnswer(
             invocation -> invocation.<Supplier<ExpireReservations.Result>>getArgument(0).get());
   }
@@ -92,8 +92,12 @@ final class ExpireReservationsTest {
     assertThat(actual).isEqualTo(expected);
     var order =
         inOrder(
-            transactionRunner, clock, reservationRepository, listingRepository, outboxRepository);
-    order.verify(transactionRunner).execute(any());
+            transactionalExecutor,
+            clock,
+            reservationRepository,
+            listingRepository,
+            outboxRepository);
+    order.verify(transactionalExecutor).execute(any());
     order.verify(clock).instant();
     order.verify(reservationRepository).findExpiredForUpdateSkipLocked(TIMESTAMP, 25);
     order.verify(clock).instant();
@@ -106,7 +110,7 @@ final class ExpireReservationsTest {
                 entry.equals(
                     ListingChangedEvent.from(entry.id(), expectedListing).toOutboxEntry())));
     verifyNoMoreInteractions(
-        transactionRunner, clock, reservationRepository, listingRepository, outboxRepository);
+        transactionalExecutor, clock, reservationRepository, listingRepository, outboxRepository);
   }
 
   @Test
@@ -122,10 +126,10 @@ final class ExpireReservationsTest {
     // then
     var expected = new ExpireReservations.Result(0);
     assertThat(actual).isEqualTo(expected);
-    verify(transactionRunner).execute(any());
+    verify(transactionalExecutor).execute(any());
     verify(clock).instant();
     verify(reservationRepository).findExpiredForUpdateSkipLocked(TIMESTAMP, 25);
-    verifyNoMoreInteractions(transactionRunner, clock, reservationRepository);
+    verifyNoMoreInteractions(transactionalExecutor, clock, reservationRepository);
     verifyNoInteractions(listingRepository, outboxRepository);
   }
 
@@ -143,10 +147,10 @@ final class ExpireReservationsTest {
     // then
     var expected = failure;
     assertThat(actual).isSameAs(expected);
-    verify(transactionRunner).execute(any());
+    verify(transactionalExecutor).execute(any());
     verify(clock).instant();
     verify(reservationRepository).findExpiredForUpdateSkipLocked(TIMESTAMP, 25);
-    verifyNoMoreInteractions(transactionRunner, clock, reservationRepository);
+    verifyNoMoreInteractions(transactionalExecutor, clock, reservationRepository);
     verifyNoInteractions(listingRepository, outboxRepository);
   }
 
@@ -169,7 +173,7 @@ final class ExpireReservationsTest {
     // then
     var expected = failure;
     assertThat(actual).isSameAs(expected);
-    verify(transactionRunner).execute(any());
+    verify(transactionalExecutor).execute(any());
     verify(clock, times(3)).instant();
     verify(reservationRepository).findExpiredForUpdateSkipLocked(TIMESTAMP, 25);
     verify(reservationRepository, times(2)).update(any());
@@ -177,7 +181,7 @@ final class ExpireReservationsTest {
     verify(listingRepository).update(releasedListing(OTHER_LISTING_ID, TIMESTAMP));
     verify(outboxRepository, times(2)).insert(any());
     verifyNoMoreInteractions(
-        transactionRunner, clock, reservationRepository, listingRepository, outboxRepository);
+        transactionalExecutor, clock, reservationRepository, listingRepository, outboxRepository);
   }
 
   private void stubExpiringReservations(List<ExpiringReservation> expiringReservations) {

@@ -10,7 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
@@ -48,12 +48,12 @@ final class UpdateListingTest {
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
   @Mock private ReservationRepository reservationRepository;
-  @Mock private TransactionRunner transactionRunner;
+  @Mock private TransactionalExecutor transactionalExecutor;
   @InjectMocks private UpdateListing updateListing;
 
   @BeforeEach
   void setUp() {
-    when(transactionRunner.execute(any()))
+    when(transactionalExecutor.execute(any()))
         .thenAnswer(invocation -> invocation.<Supplier<UpdateListing.Result>>getArgument(0).get());
   }
 
@@ -84,8 +84,8 @@ final class UpdateListingTest {
             ListingStatus.AVAILABLE,
             TIMESTAMP.plusSeconds(120));
     assertThat(actual).isEqualTo(new UpdateListing.Result(expected));
-    var order = inOrder(transactionRunner, listingRepository, clock, outboxRepository);
-    order.verify(transactionRunner).execute(any());
+    var order = inOrder(transactionalExecutor, listingRepository, clock, outboxRepository);
+    order.verify(transactionalExecutor).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(clock).instant();
     order.verify(listingRepository).update(expected);
@@ -96,7 +96,7 @@ final class UpdateListingTest {
               assertThat(entry.id()).isNotNull().isNotEqualTo(LISTING_ID);
               return entry.equals(ListingChangedEvent.from(entry.id(), expected).toOutboxEntry());
             }));
-    verifyNoMoreInteractions(transactionRunner, listingRepository, clock, outboxRepository);
+    verifyNoMoreInteractions(transactionalExecutor, listingRepository, clock, outboxRepository);
   }
 
   @ParameterizedTest
@@ -152,8 +152,12 @@ final class UpdateListingTest {
     assertThat(actual).isEqualTo(new UpdateListing.Result(expected));
     var order =
         inOrder(
-            transactionRunner, listingRepository, clock, reservationRepository, outboxRepository);
-    order.verify(transactionRunner).execute(any());
+            transactionalExecutor,
+            listingRepository,
+            clock,
+            reservationRepository,
+            outboxRepository);
+    order.verify(transactionalExecutor).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(clock).instant();
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
@@ -172,7 +176,7 @@ final class UpdateListingTest {
             argThat(entry ->
                 entry.equals(ListingChangedEvent.from(entry.id(), expected).toOutboxEntry())));
     verifyNoMoreInteractions(
-        transactionRunner, listingRepository, clock, reservationRepository, outboxRepository);
+        transactionalExecutor, listingRepository, clock, reservationRepository, outboxRepository);
   }
 
   @Test
@@ -235,12 +239,13 @@ final class UpdateListingTest {
     assertThat(actual)
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Reserved listing has no active reservation: " + LISTING_ID);
-    var order = inOrder(transactionRunner, listingRepository, clock, reservationRepository);
-    order.verify(transactionRunner).execute(any());
+    var order = inOrder(transactionalExecutor, listingRepository, clock, reservationRepository);
+    order.verify(transactionalExecutor).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(clock).instant();
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
-    verifyNoMoreInteractions(transactionRunner, listingRepository, clock, reservationRepository);
+    verifyNoMoreInteractions(
+        transactionalExecutor, listingRepository, clock, reservationRepository);
     verifyNoInteractions(outboxRepository);
   }
 

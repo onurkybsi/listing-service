@@ -10,7 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
@@ -57,11 +57,11 @@ final class CancelReservationTest {
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
   @Mock private ReservationRepository reservationRepository;
-  @Mock private TransactionRunner transactionRunner;
+  @Mock private TransactionalExecutor transactionalExecutor;
 
   @BeforeEach
   void setUp() {
-    when(transactionRunner.execute(any()))
+    when(transactionalExecutor.execute(any()))
         .thenAnswer(invocation -> {
           var result = invocation.<Supplier<?>>getArgument(0).get();
           committed = true;
@@ -109,8 +109,12 @@ final class CancelReservationTest {
     assertThat(actual).isEqualTo(new CancelReservation.Result(expected));
     var order =
         inOrder(
-            transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
-    order.verify(transactionRunner).execute(any());
+            transactionalExecutor,
+            listingRepository,
+            reservationRepository,
+            clock,
+            outboxRepository);
+    order.verify(transactionalExecutor).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
     order.verify(clock).instant();
@@ -129,7 +133,7 @@ final class CancelReservationTest {
               return true;
             }));
     verifyNoMoreInteractions(
-        transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
+        transactionalExecutor, listingRepository, reservationRepository, clock, outboxRepository);
   }
 
   @Test
@@ -269,8 +273,12 @@ final class CancelReservationTest {
     assertThat(committed).isTrue();
     var order =
         inOrder(
-            transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
-    order.verify(transactionRunner).execute(any());
+            transactionalExecutor,
+            listingRepository,
+            reservationRepository,
+            clock,
+            outboxRepository);
+    order.verify(transactionalExecutor).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
     order.verify(clock).instant();
@@ -285,7 +293,7 @@ final class CancelReservationTest {
               return true;
             }));
     verifyNoMoreInteractions(
-        transactionRunner, listingRepository, reservationRepository, clock, outboxRepository);
+        transactionalExecutor, listingRepository, reservationRepository, clock, outboxRepository);
   }
 
   private void stubCurrentReservation(Reservation reservation) {

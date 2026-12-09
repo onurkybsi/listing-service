@@ -2,7 +2,7 @@ package com.onurkayabasi.listingservice.usecase;
 
 import static java.util.UUID.randomUUID;
 
-import com.onurkayabasi.listingservice.TransactionRunner;
+import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.exception.ConflictException;
@@ -22,25 +22,25 @@ public final class UpdateListing {
   private final OutboxRepository outboxRepository;
   private final ReservationExpiration reservationExpiration;
   private final ReservationRepository reservationRepository;
-  private final TransactionRunner transactionRunner;
+  private final TransactionalExecutor transactionalExecutor;
 
   UpdateListing(
       ListingRepository listingRepository,
       OutboxRepository outboxRepository,
       ReservationRepository reservationRepository,
       Clock clock,
-      TransactionRunner transactionRunner) {
+      TransactionalExecutor transactionalExecutor) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
     this.reservationExpiration =
         new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
     this.reservationRepository = reservationRepository;
     this.clock = clock;
-    this.transactionRunner = transactionRunner;
+    this.transactionalExecutor = transactionalExecutor;
   }
 
   public Result execute(Command command) {
-    return transactionRunner.execute(() -> {
+    return transactionalExecutor.execute(() -> {
       var listing = lockListing(command);
       return switch (listing.status()) {
         case AVAILABLE -> updateAvailable(command, listing, clock.instant());

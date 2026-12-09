@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.support;
 
+import org.jooq.DSLContext;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
@@ -11,6 +12,7 @@ import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfigu
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @TestConfiguration(proxyBeanMethods = false)
@@ -38,5 +40,11 @@ final class PostgresqlTestConfiguration {
   static PostgreSQLContainer postgres() {
     return new PostgreSQLContainer("postgres:18")
         .withCommand("postgres", "-c", "wal_level=logical");
+  }
+
+  @Bean
+  static PostgresqlTestSupport postgresqlTestSupport(
+      DSLContext dsl, PostgreSQLContainer postgres, PlatformTransactionManager transactionManager) {
+    return new PostgresqlTestSupport(dsl, postgres, transactionManager);
   }
 }

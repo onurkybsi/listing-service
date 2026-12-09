@@ -9,19 +9,29 @@ import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
+import com.onurkayabasi.listingservice.support.PostgresqlTestSupport;
+import com.onurkayabasi.listingservice.support.WithPostgresql;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
+@WithPostgresql
 @Import({
   TransactionalExecutorSpringImpl.class,
   ListingRepositoryJooqImpl.class,
   OutboxRepositoryJooqImpl.class
 })
-final class TransactionalExecutorSpringImplIntegrationTest extends PostgresqlIntegrationTest {
+final class TransactionalExecutorSpringImplIntegrationTest {
   @Autowired private ListingRepository listings;
   @Autowired private OutboxRepository outbox;
+  @Autowired private PostgresqlTestSupport postgres;
   @Autowired private TransactionalExecutor underTest;
+
+  @BeforeEach
+  void clearDatabase() {
+    postgres.clearDatabase();
+  }
 
   @Test
   void should_Commit_When_WorkSucceeds() throws Exception {
@@ -39,7 +49,7 @@ final class TransactionalExecutorSpringImplIntegrationTest extends PostgresqlInt
 
     // then
     assertThat(actual).isEqualTo(listing);
-    try (var connection = connection(true);
+    try (var connection = postgres.connection(true);
         var statement = connection.createStatement();
         var rows =
             statement.executeQuery(

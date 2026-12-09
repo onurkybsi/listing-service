@@ -2,24 +2,34 @@ package com.onurkayabasi.listingservice.adapter.persistence;
 
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.listing;
+import static com.onurkayabasi.listingservice.support.PostgresqlTestSupport.tryLockingListing;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
+import com.onurkayabasi.listingservice.support.PostgresqlTestSupport;
+import com.onurkayabasi.listingservice.support.WithPostgresql;
 import java.util.Currency;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.support.TransactionTemplate;
 
+@WithPostgresql
 @Import(ListingRepositoryJooqImpl.class)
-final class ListingRepositoryJooqImplIntegrationTest extends PostgresqlIntegrationTest {
+final class ListingRepositoryJooqImplIntegrationTest {
+  @Autowired private PostgresqlTestSupport postgres;
   @Autowired private ListingRepositoryJooqImpl underTest;
+
+  @BeforeEach
+  void clearDatabase() {
+    postgres.clearDatabase();
+  }
 
   @Nested
   final class Insert {
@@ -87,11 +97,12 @@ final class ListingRepositoryJooqImplIntegrationTest extends PostgresqlIntegrati
       // given
       var listing = listing(randomUUID());
       underTest.insert(listing);
-      try (var competing = connection(false)) {
+      try (var competing = postgres.connection(false)) {
         // when
         var actual =
-            new TransactionTemplate(transactionManager)
-                .execute(status -> {
+            postgres
+                .transactionTemplate()
+                .execute(_ -> {
                   var found = underTest.findByForUpdate(listing.id());
                   var failure = catchThrowable(() -> tryLockingListing(competing, listing.id()));
                   assertThat(failure).hasMessageContaining("could not obtain lock");
@@ -114,8 +125,7 @@ final class ListingRepositoryJooqImplIntegrationTest extends PostgresqlIntegrati
 
       // when
       var actual =
-          new TransactionTemplate(transactionManager)
-              .execute(status -> underTest.findByForUpdate(id));
+          postgres.transactionTemplate().execute(transaction -> underTest.findByForUpdate(id));
 
       // then
       assertThat(actual).isEmpty();

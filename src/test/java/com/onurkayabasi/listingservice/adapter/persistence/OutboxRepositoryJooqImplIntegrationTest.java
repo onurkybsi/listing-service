@@ -9,17 +9,27 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.dto.OutboxEntry;
+import com.onurkayabasi.listingservice.support.PostgresqlTestSupport;
+import com.onurkayabasi.listingservice.support.WithPostgresql;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import tools.jackson.databind.json.JsonMapper;
 
+@WithPostgresql
 @Import(OutboxRepositoryJooqImpl.class)
-final class OutboxRepositoryJooqImplIntegrationTest extends PostgresqlIntegrationTest {
+final class OutboxRepositoryJooqImplIntegrationTest {
   @Autowired private JsonMapper jsonMapper;
+  @Autowired private PostgresqlTestSupport postgres;
   @Autowired private OutboxRepositoryJooqImpl underTest;
+
+  @BeforeEach
+  void clearDatabase() {
+    postgres.clearDatabase();
+  }
 
   @Test
   void should_PersistOutboxEntry() {
@@ -32,7 +42,7 @@ final class OutboxRepositoryJooqImplIntegrationTest extends PostgresqlIntegratio
     underTest.insert(entry);
 
     // then
-    var actual = dsl.selectFrom(OUTBOX).fetchSingle();
+    var actual = postgres.dslContext().selectFrom(OUTBOX).fetchSingle();
     assertThat(actual.getId()).isEqualTo(entry.id());
     assertThat(actual.getCreatedAt()).isEqualTo(entry.createdAt());
     assertThat(actual.getAggregateId()).isEqualTo(entry.aggregateId());

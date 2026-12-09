@@ -398,24 +398,32 @@ subclasses. It imports the minimal Spring Boot persistence auto-configuration:
 datasource, Flyway migrations, JDBC transaction manager, transaction support, jOOQ
 and Jackson for repository JSONB payloads. It also imports
 `FixedClockTestConfiguration`, which supplies a UTC `Clock` fixed at `Fixtures.NOW`.
-Application beans remain explicit;
-the annotation does not enable broad auto-configuration, add a test tag or clear
-data. For example:
+The annotation includes `@SpringJUnitConfig`, loads `classpath:application.properties`
+and adds the `database` tag. Application beans remain explicit; the annotation
+does not enable broad auto-configuration or clear data. For example:
 
 ```java
 @WithPostgresql
-@SpringJUnitConfig
 @Import(ListingRepositoryJooqImpl.class)
 final class ListingRepositoryTest {}
 ```
 
-`PostgresqlIntegrationTest` uses this annotation while retaining the Spring test
-context, the `database` tag and cleanup before each test. It needs no nested
-database configuration. Each concrete test explicitly
-imports the repository adapter under test and any adapters needed to arrange its
-data. Transaction executor tests explicitly import their collaborating adapters.
+Each PostgreSQL integration test declares `@WithPostgresql` and performs cleanup
+before each test. Each concrete test explicitly imports the repository adapter
+under test and any adapters needed to arrange its data. Transaction executor tests
+explicitly import their collaborating adapters.
 The shared fixed clock supplies deterministic timestamps.
 Listing and reservation factories live in the test `fixture` package.
+`@WithPostgresql` also registers injectable `PostgresqlTestSupport` for explicit
+repository-data cleanup and independent JDBC connections. The caller closes each
+connection. Its static `tryLockingListing` operation supports lock assertions.
+Tests access jOOQ through `postgres.dslContext()` for SQL execution and typed
+queries, and use `postgres.transactionTemplate().execute(...)` for Spring
+transaction callbacks. Each call to `transactionTemplate()` returns a fresh template.
+They do not inject `DSLContext` or the transaction manager separately.
+Each repository test injects this bean and invokes cleanup in `@BeforeEach`;
+cleanup is not automatic when using the annotation alone and does not drain CDC,
+Kafka or Elasticsearch.
 The current repository assertions compare timestamp offsets with UTC fixtures;
 on hosts using another timezone, run
 `JAVA_TOOL_OPTIONS=-Duser.timezone=UTC ./gradlew databaseTest`.
@@ -730,15 +738,67 @@ implementation's scope.
 Tests verify full snapshot mapping and failure propagation, actual indexing and
 direct retry outcomes, generic event/result types, original topic preservation,
 failure diagnostics, persistence error propagation and explicit repeated attempts.
-`KafkaIntegrationTest` provides Kafka client configuration and JSON publication for
-listener tests. `ListingChangedListenerIntegrationTest` uses an embedded broker and
-mocked `IndexListingChangedEvent` and `RecordFailedEvent` use cases. It verifies
+`@WithKafka` in the test `support` package imports a Spring-managed Apache Kafka
+`4.1.1` container and minimal Kafka and Jackson auto-configuration. Its dynamically
+mapped bootstrap address is supplied before Kafka clients initialize. String keys
+and byte-array values allow tests to publish JSON using the auto-configured
+`JsonMapper` and `KafkaTemplate`; consumers start from the earliest offset and
+disable auto-commit. Kafka admin initialization fails the context if the broker
+cannot initialize topics. The listing topic matches Compose: three partitions,
+one replica and seven-day retention. Container lifetime follows the Spring context,
+including context reuse across compatible tests.
+
+Like `@WithPostgresql`, the annotation supports inheritance and composition. It
+does not select application listeners, set a consumer group, add test tags or clear
+messages. Tests declare their group and application beans explicitly. For example:
+
+```java
+@WithKafka
+@SpringJUnitConfig
+@Import({KafkaConfiguration.class, ListingChangedListener.class})
+@TestPropertySource(properties = "spring.kafka.consumer.group-id=listing-service-test")
+final class ListingListenerTest {
+  // Supply the listener's use-case dependencies using test beans or mocks.
+}
+```
+
+`@WithKafka` registers injectable `KafkaTestSupport`; its `send(topic, key, event)`
+method serializes JSON and waits up to ten seconds for broker acknowledgment.
+Its `startListener` method waits for partition assignment and `stopListener` stops
+the registered listener, keeping registry access inside the support bean.
+`ListingChangedListenerIntegrationTest` declares `@SpringJUnitConfig`, `@WithKafka`
+and the `kafka` tag directly and injects `KafkaTestSupport`.
+It uses the containerized broker and mocked `IndexListingChangedEvent` and `RecordFailedEvent`
+use cases. It waits for all three topic partitions to be assigned and verifies
 only event forwarding, configured retries, recording after retries are exhausted,
 and immediate recording of non-retryable failures. It does not use a database or
 assert Kafka offsets. Run it with:
 
 ```sh
-./gradlew test --tests '*ListingChangedListenerIntegrationTest'
+./gradlew kafkaTest
+```
+
+Tests needing both integrations can compose the annotations and inject the support
+beans directly, following the same pattern as the existing integration tests:
+
+```java
+@WithPostgresql
+@WithKafka
+final class CombinedInfrastructureTest {
+  @Autowired private KafkaTestSupport kafka;
+  @Autowired private PostgresqlTestSupport postgres;
+}
+```
+
+End-to-end tests can use the same support beans with `@SpringBootTest` and their
+remaining infrastructure annotations. Cleanup must account for in-flight events
+and indexed documents as well as database state.
+
+Docker is required for `kafkaTest`; `test` excludes the `kafka`, `database` and
+`elasticsearch` tags. Run all suites and formatting checks with:
+
+```sh
+JAVA_TOOL_OPTIONS=-Duser.timezone=UTC ./gradlew check databaseTest elasticsearchTest kafkaTest
 ```
 
 Elasticsearch version enforcement is verified separately by `elasticsearchTest`.

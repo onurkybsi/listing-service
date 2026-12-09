@@ -4,6 +4,7 @@ import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Re
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.listing;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.reservation;
+import static com.onurkayabasi.listingservice.support.PostgresqlTestSupport.tryLockingListing;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -12,11 +13,14 @@ import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.dto.ExpiringReservation;
 import com.onurkayabasi.listingservice.port.ListingRepository;
+import com.onurkayabasi.listingservice.support.PostgresqlTestSupport;
+import com.onurkayabasi.listingservice.support.WithPostgresql;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,12 +28,18 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.support.TransactionTemplate;
 
+@WithPostgresql
 @Import({ReservationRepositoryJooqImpl.class, ListingRepositoryJooqImpl.class})
-final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlIntegrationTest {
+final class ReservationRepositoryJooqImplIntegrationTest {
   @Autowired private ListingRepository listingRepository;
+  @Autowired private PostgresqlTestSupport postgres;
   @Autowired private ReservationRepositoryJooqImpl underTest;
+
+  @BeforeEach
+  void clearDatabase() {
+    postgres.clearDatabase();
+  }
 
   @Nested
   final class Insert {
@@ -45,8 +55,9 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
 
       // then
       var actual =
-          new TransactionTemplate(transactionManager)
-              .execute(status -> {
+          postgres
+              .transactionTemplate()
+              .execute(_ -> {
                 listingRepository.findByForUpdate(listing.id());
                 return underTest.findActiveBy(listing.id());
               });
@@ -86,7 +97,9 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
 
       // then
       var actual =
-          dsl.selectFrom(RESERVATIONS)
+          postgres
+              .dslContext()
+              .selectFrom(RESERVATIONS)
               .where(RESERVATIONS.ID.eq(original.id()))
               .fetchSingle(RecordMapper::toReservation);
       var expected = changed;
@@ -119,8 +132,9 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
 
       // when
       var actual =
-          new TransactionTemplate(transactionManager)
-              .execute(status -> {
+          postgres
+              .transactionTemplate()
+              .execute(_ -> {
                 listingRepository.findByForUpdate(listing.id());
                 return underTest.findActiveBy(listing.id());
               });
@@ -139,8 +153,9 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
 
       // when
       var actual =
-          new TransactionTemplate(transactionManager)
-              .execute(status -> {
+          postgres
+              .transactionTemplate()
+              .execute(_ -> {
                 listingRepository.findByForUpdate(listing.id());
                 return underTest.findActiveBy(listing.id());
               });
@@ -178,15 +193,16 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
       // given
       var first = insertExpiringReservation(randomUUID(), NOW.minusSeconds(2));
       var second = insertExpiringReservation(randomUUID(), NOW.minusSeconds(1));
-      try (var competing = connection(false);
-          var observer = connection(false)) {
+      try (var competing = postgres.connection(false);
+          var observer = postgres.connection(false)) {
         tryLockingListing(competing, first.listing().id());
 
         // when
         var actual =
-            new TransactionTemplate(transactionManager)
-                .execute(status -> {
-                  dsl.execute("SET LOCAL lock_timeout = '1s'");
+            postgres
+                .transactionTemplate()
+                .execute(_ -> {
+                  postgres.dslContext().execute("SET LOCAL lock_timeout = '1s'");
                   var claimed = underTest.findExpiredForUpdateSkipLocked(NOW, 2);
                   var failure =
                       catchThrowable(() -> tryLockingListing(observer, second.listing().id()));
@@ -235,7 +251,9 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
       listingRepository.insert(listing);
       var closed = reservation(listing.id(), NOW.minusSeconds(1));
       underTest.insert(closed);
-      dsl.update(RESERVATIONS)
+      postgres
+          .dslContext()
+          .update(RESERVATIONS)
           .set(
               RESERVATIONS.STATUS,
               com.onurkayabasi.listingservice.adapter.persistence.jooq.enums.ReservationStatus
@@ -246,8 +264,9 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
 
       // when
       var actual =
-          new TransactionTemplate(transactionManager)
-              .execute(transaction -> underTest.findExpiredForUpdateSkipLocked(NOW, 10));
+          postgres
+              .transactionTemplate()
+              .execute(_ -> underTest.findExpiredForUpdateSkipLocked(NOW, 10));
 
       // then
       assertThat(actual).isEmpty();
@@ -260,8 +279,9 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlInteg
 
       // when
       var actual =
-          new TransactionTemplate(transactionManager)
-              .execute(status -> underTest.findExpiredForUpdateSkipLocked(NOW, 10));
+          postgres
+              .transactionTemplate()
+              .execute(_ -> underTest.findExpiredForUpdateSkipLocked(NOW, 10));
 
       // then
       assertThat(actual).isEmpty();

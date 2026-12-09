@@ -36,6 +36,7 @@ dependencies {
   runtimeOnly(libs.webjars.locator.lite)
   testImplementation(libs.spring.boot.starter.webmvc.test)
   testImplementation(libs.spring.kafka.test)
+  testImplementation(libs.testcontainers.kafka)
   testImplementation(libs.testcontainers.postgresql)
   testRuntimeOnly(libs.junit.platform.launcher)
 
@@ -75,8 +76,17 @@ tasks.register<Test>("elasticsearchTest") {
   shouldRunAfter(tasks.test)
 }
 
+tasks.register<Test>("kafkaTest") {
+  description = "Verifies Kafka entrypoints using an isolated broker."
+  group = "verification"
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  useJUnitPlatform { includeTags("kafka") }
+  shouldRunAfter(tasks.test)
+}
+
 tasks.test {
-  useJUnitPlatform { excludeTags("database", "elasticsearch") }
+  useJUnitPlatform { excludeTags("database", "elasticsearch", "kafka") }
 }
 
 spotless {

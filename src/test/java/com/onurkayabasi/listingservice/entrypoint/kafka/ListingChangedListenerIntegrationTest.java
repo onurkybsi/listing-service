@@ -12,21 +12,26 @@ import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
 import com.onurkayabasi.listingservice.exception.PermanentException;
 import com.onurkayabasi.listingservice.exception.RetryableException;
+import com.onurkayabasi.listingservice.support.KafkaTestSupport;
+import com.onurkayabasi.listingservice.support.WithKafka;
 import com.onurkayabasi.listingservice.usecase.IndexListingChangedEvent;
 import com.onurkayabasi.listingservice.usecase.RecordFailedEvent;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
-import org.springframework.kafka.listener.MessageListenerContainer;
-import org.springframework.kafka.test.context.EmbeddedKafka;
-import org.springframework.kafka.test.utils.ContainerTestUtils;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
+@SpringJUnitConfig
+@Tag("kafka")
+@WithKafka
 @Import({KafkaConfiguration.class, ListingChangedListener.class})
 @TestPropertySource(
     properties = {
@@ -34,22 +39,19 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "kafka.retry-delay-ms=10",
       "kafka.max-retries=2"
     })
-@EmbeddedKafka(partitions = 1, topics = "listing-changed.v1")
-final class ListingChangedListenerIntegrationTest extends KafkaIntegrationTest {
-  @MockitoBean private IndexListingChangedEvent useCase;
+final class ListingChangedListenerIntegrationTest {
+  @Autowired private KafkaTestSupport kafka;
   @MockitoBean private RecordFailedEvent<Object> recordFailure;
-  private MessageListenerContainer underTest;
+  @MockitoBean private IndexListingChangedEvent useCase;
 
   @BeforeEach
   void setUp() {
-    underTest = registry.getListenerContainer("listing-changed-listener");
-    underTest.start();
-    ContainerTestUtils.waitForAssignment(underTest, 1);
+    kafka.startListener("listing-changed-listener", 3);
   }
 
   @AfterEach
   void cleanUp() {
-    underTest.stop();
+    kafka.stopListener("listing-changed-listener");
   }
 
   @Test
@@ -117,7 +119,7 @@ final class ListingChangedListenerIntegrationTest extends KafkaIntegrationTest {
   }
 
   private void send(ListingChangedEvent event) throws Exception {
-    send("listing-changed.v1", event.payload().id().toString(), event);
+    kafka.send("listing-changed.v1", event.payload().id().toString(), event);
   }
 
   private static ListingChangedEvent event() {

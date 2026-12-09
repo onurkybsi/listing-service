@@ -13,10 +13,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.testcontainers.containers.Network;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @TestConfiguration(proxyBeanMethods = false)
-@Import(FixedClockTestConfiguration.class)
+@Import({FixedClockTestConfiguration.class, InfrastructureTestConfiguration.class})
 @ImportAutoConfiguration({
   DataSourceAutoConfiguration.class,
   DataSourceTransactionManagerAutoConfiguration.class,
@@ -26,6 +27,17 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
   TransactionAutoConfiguration.class
 })
 final class PostgresqlTestConfiguration {
+  private PostgresqlTestConfiguration() {}
+
+  @Bean(initMethod = "start", destroyMethod = "stop")
+  @SuppressWarnings("resource") // Bean destroy stops the container.
+  static PostgreSQLContainer postgres(Network network) {
+    return new PostgreSQLContainer("postgres:18")
+        .withNetwork(network)
+        .withNetworkAliases("postgres")
+        .withCommand("postgres", "-c", "wal_level=logical");
+  }
+
   @Bean
   static DynamicPropertyRegistrar databaseProperties(PostgreSQLContainer postgres) {
     return registry -> {
@@ -33,13 +45,6 @@ final class PostgresqlTestConfiguration {
       registry.add("spring.datasource.username", postgres::getUsername);
       registry.add("spring.datasource.password", postgres::getPassword);
     };
-  }
-
-  @Bean(initMethod = "start", destroyMethod = "stop")
-  @SuppressWarnings("resource") // Bean destroy stops the container.
-  static PostgreSQLContainer postgres() {
-    return new PostgreSQLContainer("postgres:18")
-        .withCommand("postgres", "-c", "wal_level=logical");
   }
 
   @Bean

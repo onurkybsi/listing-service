@@ -1,7 +1,5 @@
 package com.onurkayabasi.listingservice.support;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -57,7 +55,7 @@ public final class PostgresqlTestSupport {
         connection.prepareStatement("SELECT id FROM listings WHERE id = ? FOR UPDATE NOWAIT")) {
       statement.setObject(1, id);
       try (var rows = statement.executeQuery()) {
-        assertThat(rows.next()).isTrue();
+        assert rows.next();
       }
     }
   }

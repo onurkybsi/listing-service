@@ -2,6 +2,7 @@ import org.jooq.meta.jaxb.Generate
 
 plugins {
   java
+  `java-test-fixtures`
   alias(libs.plugins.jooq.docker)
   alias(libs.plugins.spring.boot)
   alias(libs.plugins.spotless)
@@ -21,6 +22,22 @@ repositories {
   mavenCentral()
 }
 
+val e2eTest =
+  sourceSets.create("e2eTest") {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+  }
+
+configurations[e2eTest.implementationConfigurationName].extendsFrom(
+  configurations.implementation.get(),
+  configurations.testImplementation.get(),
+)
+
+configurations[e2eTest.runtimeOnlyConfigurationName].extendsFrom(
+  configurations.runtimeOnly.get(),
+  configurations.testRuntimeOnly.get(),
+)
+
 dependencies {
   implementation(platform(libs.spring.boot.bom))
   implementation(libs.elasticsearch.java)
@@ -39,6 +56,19 @@ dependencies {
   testImplementation(libs.testcontainers.kafka)
   testImplementation(libs.testcontainers.postgresql)
   testRuntimeOnly(libs.junit.platform.launcher)
+
+  testFixturesImplementation(platform(libs.spring.boot.bom))
+  testFixturesImplementation(libs.elasticsearch.java)
+  testFixturesImplementation(libs.spring.boot.starter.flyway)
+  testFixturesImplementation(libs.spring.boot.starter.jooq)
+  testFixturesImplementation(libs.spring.boot.starter.kafka)
+  testFixturesImplementation(libs.spring.boot.starter.webmvc.test)
+  testFixturesImplementation(libs.spring.kafka.test)
+  testFixturesImplementation(libs.testcontainers.kafka)
+  testFixturesImplementation(libs.testcontainers.postgresql)
+
+  add(e2eTest.implementationConfigurationName, testFixtures(project(":")))
+  add(e2eTest.implementationConfigurationName, libs.awaitility)
 
   jooqCodegen(enforcedPlatform(libs.spring.boot.bom))
   jooqCodegen(libs.flyway.database.postgresql)
@@ -87,6 +117,17 @@ tasks.register<Test>("kafkaTest") {
 
 tasks.test {
   useJUnitPlatform { excludeTags("database", "elasticsearch", "kafka") }
+}
+
+tasks.register<Test>("e2eTest") {
+  description =
+    "Verifies complete application flows with PostgreSQL, Kafka, Debezium and Elasticsearch."
+  group = "verification"
+  testClassesDirs = e2eTest.output.classesDirs
+  classpath = e2eTest.runtimeClasspath
+  useJUnitPlatform()
+  systemProperty("user.timezone", "UTC")
+  shouldRunAfter(tasks.test)
 }
 
 spotless {

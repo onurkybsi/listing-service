@@ -13,6 +13,8 @@ import org.testcontainers.containers.wait.strategy.Wait;
 @TestConfiguration(proxyBeanMethods = false)
 @Import(ElasticsearchConfiguration.class)
 final class ElasticsearchTestConfiguration {
+  private ElasticsearchTestConfiguration() {}
+
   @Bean(initMethod = "start", destroyMethod = "stop")
   @SuppressWarnings("resource") // Bean destroy stops the container.
   static GenericContainer<?> elasticsearch() {

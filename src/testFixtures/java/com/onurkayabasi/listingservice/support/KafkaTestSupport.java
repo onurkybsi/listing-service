@@ -2,6 +2,8 @@ package com.onurkayabasi.listingservice.support;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.utils.ContainerTestUtils;
@@ -21,7 +23,8 @@ public final class KafkaTestSupport {
     this.template = template;
   }
 
-  public void send(String topic, String key, Object event) throws Exception {
+  public void send(String topic, String key, Object event)
+      throws InterruptedException, ExecutionException, TimeoutException {
     template.send(topic, key, mapper.writeValueAsBytes(event)).get(10, SECONDS);
   }
 

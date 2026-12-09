@@ -133,6 +133,10 @@ replica and seven-day retention. Connect's
 one partition and one replica. Single-node storage survives container recreation
 but offers no node redundancy.
 
+`init-topics.sh` accepts an optional first argument for the bootstrap address;
+its default is `kafka:9092` for Compose. Containerized Java tests pass
+`kafka:19092` to use their internal listener.
+
 The [Debezium connector](infrastructure/connect/outbox.json) captures only
 `public.outbox`. The [outbox EventRouter](https://debezium.io/documentation/reference/3.3/transformations/outbox-event-router.html)
 routes directly to the stored `event_type` (currently `listing-changed.v1`), keys
@@ -467,6 +471,44 @@ state and outbox writes, null-result commits and nested-boundary rejection. Expi
 handling is covered separately by use-case tests. Full business-flow race and whole-batch
 rollback verification remains T22.
 
+## End-to-end tests
+
+Run the listing write-and-sync happy path with Docker available:
+
+```sh
+./gradlew e2eTest
+```
+
+`src/e2eTest/java/com/onurkayabasi/listingservice/ListingWriteAndSyncTest.java`
+starts the complete Spring application on a random HTTP port with isolated
+PostgreSQL, Kafka, Debezium Connect and Elasticsearch containers. Its single test
+creates an available listing through HTTP, directly verifies all listing columns
+and the outbox event (including its JSON snapshot) in PostgreSQL, checks the read
+API, and waits up to 60 seconds for the expected projection through the search API.
+Each step is expressed as a private helper in the test. It uses the real outbox,
+CDC and Kafka consumer flow without mocks,
+direct Kafka publication or a forced Elasticsearch refresh. Update and failure
+scenarios are not covered by this test.
+
+The infrastructure annotations and data fixtures live in `src/testFixtures/java`
+so both `test` and `e2eTest` can reuse them. `@WithDebezium` composes
+`@WithPostgresql` and `@WithKafka`, connecting them through a shared Docker network.
+Kafka initialization runs `infrastructure/kafka/init-topics.sh` inside the broker
+before clients or Connect start, creating the listing and compacted Connect topics.
+Connect starts only after Flyway has migrated. The setup copies
+`infrastructure/connect/register.sh` and a copy of
+`outbox.json` containing the test database credentials into Connect, then runs the
+same registration script used by Compose. The script registers the connector and
+waits for its task to run; a nonzero exit fails test startup. Connect uses the
+pinned `3.3.1.Final` image and Kafka's internal
+listener; the application uses the broker's mapped host address.
+
+The fixed fixture clock is a primary bean with its own name, allowing it to coexist
+with the application's system clock. The `e2eTest` task sets UTC for deterministic
+timestamp comparisons. It runs separately from `test` and `check` and does not
+discover the narrower integration tests. Spring closes the containers, network and
+client resources when the test context shuts down.
+
 ## Build and run
 
 Install JDK 27 and make it discoverable by Gradle. No system Gradle installation is
@@ -772,9 +814,11 @@ failure diagnostics, persistence error propagation and explicit repeated attempt
 mapped bootstrap address is supplied before Kafka clients initialize. String keys
 and byte-array values allow tests to publish JSON using the auto-configured
 `JsonMapper` and `KafkaTemplate`; consumers start from the earliest offset and
-disable auto-commit. Kafka admin initialization fails the context if the broker
-cannot initialize topics. The listing topic matches Compose: three partitions,
-one replica and seven-day retention. Container lifetime follows the Spring context,
+disable auto-commit. Before exposing the broker to Spring clients, the setup runs
+`infrastructure/kafka/init-topics.sh` inside Kafka and fails startup on a nonzero
+exit. The script creates the listing and Connect topics using the same definitions
+as Compose; there are no duplicate Java topic declarations. The listing topic has
+three partitions, one replica and seven-day retention. Container lifetime follows the Spring context,
 including context reuse across compatible tests.
 
 Like `@WithPostgresql`, the annotation supports inheritance and composition. It
@@ -827,7 +871,7 @@ Docker is required for `kafkaTest`; `test` excludes the `kafka`, `database` and
 `elasticsearch` tags. Run all suites and formatting checks with:
 
 ```sh
-JAVA_TOOL_OPTIONS=-Duser.timezone=UTC ./gradlew check databaseTest elasticsearchTest kafkaTest
+JAVA_TOOL_OPTIONS=-Duser.timezone=UTC ./gradlew check databaseTest elasticsearchTest kafkaTest e2eTest
 ```
 
 Elasticsearch version enforcement is verified separately by `elasticsearchTest`.

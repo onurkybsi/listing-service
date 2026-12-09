@@ -199,6 +199,6 @@ final class ReservationControllerIntegrationTest {
   private static Reservation reservation(ReservationStatus status) {
     var now = Instant.parse("2026-12-08T10:00:00Z");
     return new Reservation(
-        RESERVATION_ID, now, LISTING_ID, BUYER_ID, status, now, now.plusSeconds(900), now);
+        RESERVATION_ID, now, now, LISTING_ID, BUYER_ID, now, now.plusSeconds(900), status);
   }
 }

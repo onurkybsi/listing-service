@@ -143,12 +143,12 @@ final class UpdateListingTest {
         new Reservation(
             previous.id(),
             previous.createdAt(),
+            now,
             LISTING_ID,
             previous.buyerId(),
-            ReservationStatus.EXPIRED,
             previous.reservedAt(),
             previous.expiresAt(),
-            now);
+            ReservationStatus.EXPIRED);
     assertThat(actual).isEqualTo(new UpdateListing.Result(expected));
     var order =
         inOrder(
@@ -290,12 +290,12 @@ final class UpdateListingTest {
     return new Reservation(
         UUID.fromString("00000000-0000-0000-0000-000000000003"),
         TIMESTAMP,
+        TIMESTAMP,
         LISTING_ID,
         UUID.fromString("00000000-0000-0000-0000-000000000004"),
-        ReservationStatus.ACTIVE,
         TIMESTAMP,
         TIMESTAMP.plusSeconds(900),
-        TIMESTAMP);
+        ReservationStatus.ACTIVE);
   }
 
   private static UpdateListing.Command command(String currencyCode) {

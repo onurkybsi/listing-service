@@ -28,12 +28,12 @@ final class ReservationTest {
           new Reservation(
               ID,
               RESERVED_AT,
+              RESERVED_AT,
               LISTING_ID,
               BUYER_ID,
-              ReservationStatus.ACTIVE,
               RESERVED_AT,
               expiresAt,
-              RESERVED_AT);
+              ReservationStatus.ACTIVE);
 
       // when
       var actual = reservation.hasExpiredAt(expiresAt.plusNanos(nanos));
@@ -50,7 +50,7 @@ final class ReservationTest {
       var expiresAt = RESERVED_AT.plusSeconds(900);
       var reservation =
           new Reservation(
-              ID, RESERVED_AT, LISTING_ID, BUYER_ID, status, RESERVED_AT, expiresAt, RESERVED_AT);
+              ID, RESERVED_AT, RESERVED_AT, LISTING_ID, BUYER_ID, RESERVED_AT, expiresAt, status);
 
       // when
       var actual = reservation.hasExpiredAt(expiresAt);
@@ -72,12 +72,12 @@ final class ReservationTest {
           new Reservation(
               ID,
               createdAt,
+              RESERVED_AT,
               LISTING_ID,
               BUYER_ID,
-              ReservationStatus.ACTIVE,
               RESERVED_AT,
               expiresAt,
-              RESERVED_AT);
+              ReservationStatus.ACTIVE);
 
       // when
       var actual = reservation.cancel(now);
@@ -87,24 +87,24 @@ final class ReservationTest {
           new Reservation(
               ID,
               createdAt,
+              now,
               LISTING_ID,
               BUYER_ID,
-              ReservationStatus.CANCELLED,
               RESERVED_AT,
               expiresAt,
-              now);
+              ReservationStatus.CANCELLED);
       assertThat(actual).isEqualTo(expected);
       assertThat(reservation)
           .isEqualTo(
               new Reservation(
                   ID,
                   createdAt,
+                  RESERVED_AT,
                   LISTING_ID,
                   BUYER_ID,
-                  ReservationStatus.ACTIVE,
                   RESERVED_AT,
                   expiresAt,
-                  RESERVED_AT));
+                  ReservationStatus.ACTIVE));
     }
 
     @ParameterizedTest
@@ -114,7 +114,7 @@ final class ReservationTest {
       var expiresAt = RESERVED_AT.plusSeconds(900);
       var reservation =
           new Reservation(
-              ID, RESERVED_AT, LISTING_ID, BUYER_ID, status, RESERVED_AT, expiresAt, RESERVED_AT);
+              ID, RESERVED_AT, RESERVED_AT, LISTING_ID, BUYER_ID, RESERVED_AT, expiresAt, status);
 
       // when
       var actual = catchThrowable(() -> reservation.cancel(RESERVED_AT.plusSeconds(60)));
@@ -138,12 +138,12 @@ final class ReservationTest {
           new Reservation(
               ID,
               createdAt,
+              RESERVED_AT,
               LISTING_ID,
               BUYER_ID,
-              ReservationStatus.ACTIVE,
               RESERVED_AT,
               expiresAt,
-              RESERVED_AT);
+              ReservationStatus.ACTIVE);
 
       // when
       var actual = reservation.complete(now);
@@ -153,24 +153,24 @@ final class ReservationTest {
           new Reservation(
               ID,
               createdAt,
+              now,
               LISTING_ID,
               BUYER_ID,
-              ReservationStatus.COMPLETED,
               RESERVED_AT,
               expiresAt,
-              now);
+              ReservationStatus.COMPLETED);
       assertThat(actual).isEqualTo(expected);
       assertThat(reservation)
           .isEqualTo(
               new Reservation(
                   ID,
                   createdAt,
+                  RESERVED_AT,
                   LISTING_ID,
                   BUYER_ID,
-                  ReservationStatus.ACTIVE,
                   RESERVED_AT,
                   expiresAt,
-                  RESERVED_AT));
+                  ReservationStatus.ACTIVE));
     }
 
     @ParameterizedTest
@@ -180,7 +180,7 @@ final class ReservationTest {
       var expiresAt = RESERVED_AT.plusSeconds(900);
       var reservation =
           new Reservation(
-              ID, RESERVED_AT, LISTING_ID, BUYER_ID, status, RESERVED_AT, expiresAt, RESERVED_AT);
+              ID, RESERVED_AT, RESERVED_AT, LISTING_ID, BUYER_ID, RESERVED_AT, expiresAt, status);
 
       // when
       var actual = catchThrowable(() -> reservation.complete(RESERVED_AT.plusSeconds(60)));
@@ -204,12 +204,12 @@ final class ReservationTest {
           new Reservation(
               ID,
               createdAt,
+              RESERVED_AT,
               LISTING_ID,
               BUYER_ID,
-              ReservationStatus.ACTIVE,
               RESERVED_AT,
               expiresAt,
-              RESERVED_AT);
+              ReservationStatus.ACTIVE);
 
       // when
       var actual = reservation.expire(now);
@@ -219,24 +219,24 @@ final class ReservationTest {
           new Reservation(
               ID,
               createdAt,
+              now,
               LISTING_ID,
               BUYER_ID,
-              ReservationStatus.EXPIRED,
               RESERVED_AT,
               expiresAt,
-              now);
+              ReservationStatus.EXPIRED);
       assertThat(actual).isEqualTo(expected);
       assertThat(reservation)
           .isEqualTo(
               new Reservation(
                   ID,
                   createdAt,
+                  RESERVED_AT,
                   LISTING_ID,
                   BUYER_ID,
-                  ReservationStatus.ACTIVE,
                   RESERVED_AT,
                   expiresAt,
-                  RESERVED_AT));
+                  ReservationStatus.ACTIVE));
     }
 
     @ParameterizedTest
@@ -246,7 +246,7 @@ final class ReservationTest {
       var expiresAt = RESERVED_AT.plusSeconds(900);
       var reservation =
           new Reservation(
-              ID, RESERVED_AT, LISTING_ID, BUYER_ID, status, RESERVED_AT, expiresAt, RESERVED_AT);
+              ID, RESERVED_AT, RESERVED_AT, LISTING_ID, BUYER_ID, RESERVED_AT, expiresAt, status);
 
       // when
       var actual = catchThrowable(() -> reservation.expire(RESERVED_AT.plusSeconds(60)));

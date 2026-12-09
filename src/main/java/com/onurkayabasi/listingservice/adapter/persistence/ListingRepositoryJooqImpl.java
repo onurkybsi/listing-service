@@ -1,8 +1,9 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Listing.LISTING;
+import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Listings.LISTINGS;
 import static java.time.ZoneOffset.UTC;
 
+import com.onurkayabasi.listingservice.adapter.persistence.jooq.enums.ListingStatus;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import java.util.Optional;
@@ -21,29 +22,31 @@ final class ListingRepositoryJooqImpl implements ListingRepository {
 
   @Override
   public void insert(Listing listing) {
-    dsl.insertInto(LISTING)
-        .set(LISTING.ID, listing.id())
-        .set(LISTING.CREATED_AT, listing.createdAt().atOffset(UTC))
-        .set(LISTING.UPDATED_AT, listing.updatedAt().atOffset(UTC))
-        .set(LISTING.SELLER_ID, listing.sellerId())
-        .set(LISTING.TITLE, listing.title())
-        .set(LISTING.DESCRIPTION, listing.description())
-        .set(LISTING.PRICE, listing.price())
-        .set(LISTING.CURRENCY, listing.currency().getCurrencyCode())
-        .set(LISTING.STATUS, listing.status().name())
-        .set(LISTING.VERSION, listing.version())
+    dsl.insertInto(LISTINGS)
+        .set(LISTINGS.ID, listing.id())
+        .set(LISTINGS.CREATED_AT, listing.createdAt().atOffset(UTC))
+        .set(LISTINGS.UPDATED_AT, listing.updatedAt().atOffset(UTC))
+        .set(LISTINGS.SELLER_ID, listing.sellerId())
+        .set(LISTINGS.TITLE, listing.title())
+        .set(LISTINGS.DESCRIPTION, listing.description())
+        .set(LISTINGS.PRICE, listing.price())
+        .set(LISTINGS.CURRENCY, listing.currency().getCurrencyCode())
+        .set(LISTINGS.STATUS, ListingStatus.valueOf(listing.status().name()))
+        .set(LISTINGS.VERSION, listing.version())
         .execute();
   }
 
   @Override
   public Optional<Listing> findBy(UUID id) {
-    return dsl.selectFrom(LISTING).where(LISTING.ID.eq(id)).fetchOptional(RecordMapper::toListing);
+    return dsl.selectFrom(LISTINGS)
+        .where(LISTINGS.ID.eq(id))
+        .fetchOptional(RecordMapper::toListing);
   }
 
   @Override
   public Optional<Listing> findByForUpdate(UUID id) {
-    return dsl.selectFrom(LISTING)
-        .where(LISTING.ID.eq(id))
+    return dsl.selectFrom(LISTINGS)
+        .where(LISTINGS.ID.eq(id))
         .forUpdate()
         .fetchOptional(RecordMapper::toListing);
   }
@@ -51,15 +54,15 @@ final class ListingRepositoryJooqImpl implements ListingRepository {
   @Override
   public void update(Listing listing) {
     var updated =
-        dsl.update(LISTING)
-            .set(LISTING.UPDATED_AT, listing.updatedAt().atOffset(UTC))
-            .set(LISTING.TITLE, listing.title())
-            .set(LISTING.DESCRIPTION, listing.description())
-            .set(LISTING.PRICE, listing.price())
-            .set(LISTING.CURRENCY, listing.currency().getCurrencyCode())
-            .set(LISTING.STATUS, listing.status().name())
-            .set(LISTING.VERSION, listing.version())
-            .where(LISTING.ID.eq(listing.id()))
+        dsl.update(LISTINGS)
+            .set(LISTINGS.UPDATED_AT, listing.updatedAt().atOffset(UTC))
+            .set(LISTINGS.TITLE, listing.title())
+            .set(LISTINGS.DESCRIPTION, listing.description())
+            .set(LISTINGS.PRICE, listing.price())
+            .set(LISTINGS.CURRENCY, listing.currency().getCurrencyCode())
+            .set(LISTINGS.STATUS, ListingStatus.valueOf(listing.status().name()))
+            .set(LISTINGS.VERSION, listing.version())
+            .where(LISTINGS.ID.eq(listing.id()))
             .execute();
     if (updated != 1) {
       throw new IllegalStateException("Listing update did not affect one row: " + listing.id());

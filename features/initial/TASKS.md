@@ -152,7 +152,7 @@ reuse the application flows rather than duplicating business rules.
   logical replication support for Debezium.
 - [x] **T19 — Add Flyway migrations.** Add versioned SQL migrations under
   `src/main/resources/db/migration` for the ERD tables and constraints, including
-  one active reservation per listing and the generic `failed_event` store with
+  one active reservation per listing and the generic `failed_events` store with
   its own UUID primary key, original contract topic, JSONB event payload and error
   diagnostic. Place `created_at` and `updated_at` immediately
   after each primary key, with no `updated_at` on the append-only outbox or
@@ -208,7 +208,7 @@ reuse the application flows rather than duplicating business rules.
   `RecordFailedEvent<Object>` without requiring a shared event base type. Call
   recording directly; its single INSERT uses JDBC auto-commit without an explicit
   transaction wrapper.
-  Persist processing failures only in `failed_event`; no DLT topic is
+  Persist processing failures only in `failed_events`; no DLT topic is
   required. Centralize delivery policy in a Kafka error handler, classifying
   underlying application exceptions inside framework delivery wrappers: retry
   `RetryableException` up to a configurable number of retries with a configurable

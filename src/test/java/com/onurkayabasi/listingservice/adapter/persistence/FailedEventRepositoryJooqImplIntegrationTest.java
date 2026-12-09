@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.FailedEvent.FAILED_EVENT;
+import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.FailedEvents.FAILED_EVENTS;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,10 +32,10 @@ final class FailedEventRepositoryJooqImplIntegrationTest extends PostgresIntegra
     underTest.insert(failure);
 
     // then
-    var actual = dsl.selectFrom(FAILED_EVENT).fetchSingle();
+    var actual = dsl.selectFrom(FAILED_EVENTS).fetchSingle();
     assertThat(actual.getId()).isNotNull();
     assertThat(actual.getCreatedAt().toInstant()).isEqualTo(NOW);
-    assertThat(actual.getOriginalTopic()).isEqualTo(failure.originalTopic());
+    assertThat(actual.getEventType()).isEqualTo(failure.originalTopic());
     assertThat(actual.getError()).isEqualTo(failure.error());
     assertThat(jsonMapper.readTree(actual.getPayload().data()))
         .isEqualTo(jsonMapper.valueToTree(event));
@@ -52,7 +52,7 @@ final class FailedEventRepositoryJooqImplIntegrationTest extends PostgresIntegra
         """);
     dsl.execute(
         """
-        CREATE CONSTRAINT TRIGGER reject_failure_commit AFTER INSERT ON failed_event
+        CREATE CONSTRAINT TRIGGER reject_failure_commit AFTER INSERT ON failed_events
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_failure_commit()
         """);
     try {
@@ -63,9 +63,9 @@ final class FailedEventRepositoryJooqImplIntegrationTest extends PostgresIntegra
       assertThat(actual)
           .isInstanceOf(RuntimeException.class)
           .hasStackTraceContaining("T20 commit rejected");
-      assertThat(dsl.fetchCount(FAILED_EVENT)).isZero();
+      assertThat(dsl.fetchCount(FAILED_EVENTS)).isZero();
     } finally {
-      dsl.execute("DROP TRIGGER reject_failure_commit ON failed_event");
+      dsl.execute("DROP TRIGGER reject_failure_commit ON failed_events");
       dsl.execute("DROP FUNCTION reject_failure_commit()");
     }
   }

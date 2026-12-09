@@ -1,1 +1,0 @@
-ALTER TABLE outbox_event DROP CONSTRAINT outbox_event_aggregate_id_fkey;

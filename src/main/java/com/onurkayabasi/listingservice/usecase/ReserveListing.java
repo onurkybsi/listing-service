@@ -66,12 +66,12 @@ public final class ReserveListing {
         new Reservation(
             randomUUID(),
             now,
+            now,
             listing.id(),
             command.buyerId(),
-            ReservationStatus.ACTIVE,
             now,
             now.plus(HOLD_DURATION),
-            now);
+            ReservationStatus.ACTIVE);
     reservationRepository.insert(reservation);
     listingRepository.update(updated);
     outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated).toOutboxEntry());

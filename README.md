@@ -134,7 +134,7 @@ one partition and one replica. Single-node storage survives container recreation
 but offers no node redundancy.
 
 The [Debezium connector](infrastructure/connect/outbox.json) captures only
-`public.outbox_event`. The [outbox EventRouter](https://debezium.io/documentation/reference/3.3/transformations/outbox-event-router.html)
+`public.outbox`. The [outbox EventRouter](https://debezium.io/documentation/reference/3.3/transformations/outbox-event-router.html)
 routes directly to the stored `event_type` (currently `listing-changed.v1`), keys
 records by `aggregate_id` (the listing ID), and retains the CDC timestamp as the
 Kafka record timestamp. The application occurrence time stays in `occurredAt`;
@@ -164,7 +164,7 @@ names remain stable to preserve recovery state.
 | `slot.name` | Names the persistent replication slot that retains the WAL needed for recovery. |
 | `publication.name` | Names the PostgreSQL publication used by `pgoutput`. |
 | `publication.autocreate.mode` | Creates or updates that publication to include only captured tables (`filtered`). |
-| `table.include.list` | Restricts capture to `public.outbox_event`. |
+| `table.include.list` | Restricts capture to `public.outbox`. |
 | `transforms` | Enables the transformation alias `outbox`. |
 | `transforms.outbox.type` | Implements that alias with Debezium's outbox EventRouter. |
 | `transforms.outbox.table.field.event.key` | Uses `aggregate_id` as the Kafka key, grouping a listing's events in one partition. |
@@ -273,26 +273,30 @@ partial-result handling and use-case warning logs. The Kafka listener connects d
 
 ## Database migrations
 
-Versioned SQL files in [db/migration](src/main/resources/db/migration) are the
-schema source of truth. `V1__create_listing_schema.sql` creates `listing`,
-`reservation`, `outbox_event` and `failed_event`. `V2__remove_outbox_aggregate_version.sql`
-removes the redundant outbox version column and its listing/version uniqueness
-constraint. `V3__decouple_outbox_aggregate.sql` removes the listing-specific outbox
-foreign key so entries can reference other aggregates. Applying all migrations
-produces the schema shown in the ERD. Mutable tables
+[V1__initial.sql](src/main/resources/db/migration/V1__initial.sql) is the schema
+source of truth. It creates `listings`, `reservations`, `outbox` and `failed_events`
+in one migration, producing the schema shown in the ERD. Mutable tables
 have `created_at` and `updated_at` immediately after their primary key; the
-append-only outbox and failure store have only `created_at`.
+append-only outbox and failure store have only `created_at`. Reservation `status`
+is the final column, after `expires_at`. The failure store records the original
+versioned topic in `event_type`, matching the outbox routing column.
+
+This consolidated migration initializes a fresh database. Existing databases with
+the previous migration history require recreation before using this baseline.
 
 Reservations reference their listing through a foreign key. Outbox aggregate IDs
 are caller-supplied metadata without a listing foreign key.
-A partial unique index permits only one `ACTIVE` reservation per listing,
-including an expired hold pending cleanup. Closed holds remain as history.
-A second partial index supports selecting active holds by expiry and listing ID.
-Check constraints enforce lifecycle statuses, nonnegative prices, positive listing
-versions, three-letter uppercase currency codes and expiry after the reservation
-time. Outbox entries are identified by their UUID; multiple distinct events
-may carry the same listing version. The generic
-failure store gives each recording its own UUID, retaining the original topic,
+The partial unique index `uq_reservations_listing_id_active` permits only one
+`ACTIVE` reservation per listing, including an expired hold pending cleanup.
+Closed holds remain as history.
+The partial index `idx_reservations_expires_at_listing_id_active` supports
+selecting active holds by expiry and listing ID. PostgreSQL enums `listing_status`
+and `reservation_status` enforce the supported lifecycle statuses. Check constraints
+enforce nonnegative prices, positive listing versions, three-letter uppercase
+currency codes and expiry after the reservation time. Outbox entries are
+identified by their UUID; multiple distinct events may carry the same listing
+version. The generic failure store gives each recording its own UUID, retaining
+the original topic,
 complete event JSON and diagnostic without coupling it to a listing or deduplicating
 repeated failures.
 
@@ -344,7 +348,7 @@ active hold. They must use `READ COMMITTED` isolation for expiration claims;
 repository adapters do not check transaction state or isolation. A single query
 joins listings and reservations, filtering `RESERVED` listings, `ACTIVE` holds and
 `expires_at <= expiresAtUpperBound`, ordered by expiry then listing ID and bounded
-by the requested limit. `FOR UPDATE OF listing, reservation SKIP LOCKED` locks both
+by the requested limit. `FOR UPDATE OF listings, reservations SKIP LOCKED` locks both
 rows until the caller's transaction ends. Locking both joined rows allows PostgreSQL
 to recheck eligibility after concurrent updates, so superseded holds are omitted
 and a later batch can reconsider the replacement; see
@@ -607,8 +611,8 @@ The Kafka error handler uses one simple policy:
 
 - `RetryableException`: retry up to `kafka.max-retries` times, waiting
   `kafka.retry-delay-ms` between attempts. If all attempts fail, persist
-  the event and failure in `failed_event`.
-- Permanent and unexpected processing exceptions: persist to `failed_event`
+  the event and failure in `failed_events`.
+- Permanent and unexpected processing exceptions: persist to `failed_events`
   immediately, without retrying the processing operation.
 
 The defaults are **3 retries** with **1000 ms** between them: one initial attempt
@@ -651,15 +655,15 @@ as well as listing changes. Only after durable recording succeeds may the Kafka
 error handler treat recovery as complete and allow acknowledgment. Failure to
 record, including another `PermanentException`, must leave the message unhandled.
 
-The PostgreSQL adapter stores records in `failed_event`, shown in the
-ERD, with a generated failure-record ID, `created_at`, `original_topic`, the
+The PostgreSQL adapter stores records in `failed_events`, shown in the
+ERD, with a generated failure-record ID, `created_at`, `event_type`, the
 complete event as JSONB `payload`, and `error`. Failure records are append-only
 and have no `updated_at`. The record ID identifies the operator retry target
 independently of event identity. No listing foreign key is required because
 failures can concern other event types and external services. The original topic
 identifies the serialization contract and must be preserved during storage and
 decoding. Exhausted retryable failures, permanent failures and unexpected
-processing failures are all persisted in `failed_event`.
+processing failures are all persisted in `failed_events`.
 
 Repeated recording after uncertain durability or a crash must be safe.
 `RecordFailedEvent` delegates insertion without creating a transaction. The caller

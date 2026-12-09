@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.OutboxEvent.OUTBOX_EVENT;
+import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Outbox.OUTBOX;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.listing;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.reservation;
@@ -68,7 +68,7 @@ final class TransactionWiringIntegrationTest extends PostgresIntegrationTest {
     assertThat(actual.reservation().expiresAt()).isEqualTo(postLockTime.plusSeconds(900));
     assertThat(reservations.findActiveBy(listing.id())).contains(actual.reservation());
     assertThat(listings.findBy(listing.id()).orElseThrow().version()).isEqualTo(4);
-    assertThat(dsl.fetchCount(OUTBOX_EVENT)).isEqualTo(2);
+    assertThat(dsl.fetchCount(OUTBOX)).isEqualTo(2);
   }
 
   @Test
@@ -103,7 +103,7 @@ final class TransactionWiringIntegrationTest extends PostgresIntegrationTest {
     assertThat(reads.get()).isEqualTo(2);
     assertThat(listings.findBy(listing.id()).orElseThrow().updatedAt()).isEqualTo(postLockTime);
     assertThat(reservations.findActiveBy(listing.id())).isEmpty();
-    assertThat(dsl.fetchCount(OUTBOX_EVENT)).isEqualTo(1);
+    assertThat(dsl.fetchCount(OUTBOX)).isEqualTo(1);
   }
 
   @Test
@@ -123,7 +123,7 @@ final class TransactionWiringIntegrationTest extends PostgresIntegrationTest {
     assertThat(listings.findBy(listing.id()).orElseThrow().status())
         .isEqualTo(ListingStatus.AVAILABLE);
     assertThat(reservations.findActiveBy(listing.id())).isEmpty();
-    assertThat(dsl.fetchCount(OUTBOX_EVENT)).isEqualTo(1);
+    assertThat(dsl.fetchCount(OUTBOX)).isEqualTo(1);
   }
 
   @TestConfiguration(proxyBeanMethods = false)

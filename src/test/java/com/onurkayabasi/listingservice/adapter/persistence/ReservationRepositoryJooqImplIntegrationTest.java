@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Reservation.RESERVATION;
+import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Reservations.RESERVATIONS;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.listing;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.reservation;
@@ -85,8 +85,8 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresIntegra
 
       // then
       var actual =
-          dsl.selectFrom(RESERVATION)
-              .where(RESERVATION.ID.eq(original.id()))
+          dsl.selectFrom(RESERVATIONS)
+              .where(RESERVATIONS.ID.eq(original.id()))
               .fetchSingle(RecordMapper::toReservation);
       var expected = changed;
       assertThat(actual).isEqualTo(expected);
@@ -234,9 +234,12 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresIntegra
       listingRepository.insert(listing);
       var closed = reservation(listing.id(), NOW.minusSeconds(1));
       underTest.insert(closed);
-      dsl.update(RESERVATION)
-          .set(RESERVATION.STATUS, status.name())
-          .where(RESERVATION.ID.eq(closed.id()))
+      dsl.update(RESERVATIONS)
+          .set(
+              RESERVATIONS.STATUS,
+              com.onurkayabasi.listingservice.adapter.persistence.jooq.enums.ReservationStatus
+                  .valueOf(status.name()))
+          .where(RESERVATIONS.ID.eq(closed.id()))
           .execute();
       underTest.insert(reservation(listing.id(), NOW.plusSeconds(900)));
 

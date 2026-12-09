@@ -35,7 +35,7 @@ abstract class PostgresIntegrationTest {
 
   @BeforeEach
   void clearDatabase() {
-    dsl.execute("TRUNCATE reservation, outbox_event, failed_event, listing");
+    dsl.execute("TRUNCATE reservations, outbox, failed_events, listings");
   }
 
   Connection connection(boolean autoCommit) throws Exception {
@@ -48,7 +48,7 @@ abstract class PostgresIntegrationTest {
 
   static void tryLockingListing(Connection connection, UUID id) throws Exception {
     try (var statement =
-        connection.prepareStatement("SELECT id FROM listing WHERE id = ? FOR UPDATE NOWAIT")) {
+        connection.prepareStatement("SELECT id FROM listings WHERE id = ? FOR UPDATE NOWAIT")) {
       statement.setObject(1, id);
       try (var rows = statement.executeQuery()) {
         assert rows.next();

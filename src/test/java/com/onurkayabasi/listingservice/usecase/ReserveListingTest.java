@@ -77,12 +77,12 @@ final class ReserveListingTest {
         new Reservation(
             actual.reservation().id(),
             TIMESTAMP,
+            TIMESTAMP,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.ACTIVE,
             TIMESTAMP,
             TIMESTAMP.plusSeconds(900),
-            TIMESTAMP);
+            ReservationStatus.ACTIVE);
     var expectedListing =
         new Listing(
             LISTING_ID,
@@ -170,22 +170,22 @@ final class ReserveListingTest {
         new Reservation(
             actual.reservation().id(),
             TIMESTAMP,
+            TIMESTAMP,
             LISTING_ID,
             buyerId,
-            ReservationStatus.ACTIVE,
             TIMESTAMP,
             TIMESTAMP.plusSeconds(900),
-            TIMESTAMP);
+            ReservationStatus.ACTIVE);
     var expectedExpired =
         new Reservation(
             RESERVATION_ID,
             previous.createdAt(),
+            TIMESTAMP,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.EXPIRED,
             previous.reservedAt(),
             previous.expiresAt(),
-            TIMESTAMP);
+            ReservationStatus.EXPIRED);
     var expectedReleased =
         new Listing(
             LISTING_ID,
@@ -343,12 +343,12 @@ final class ReserveListingTest {
     return new Reservation(
         RESERVATION_ID,
         reservedAt,
+        reservedAt,
         LISTING_ID,
         BUYER_ID,
-        ReservationStatus.ACTIVE,
         reservedAt,
         expiresAt,
-        reservedAt);
+        ReservationStatus.ACTIVE);
   }
 
   private void verifyReadOrder() {

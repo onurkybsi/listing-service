@@ -110,7 +110,7 @@ def event():
 def insert(value):
     key, payload = value
     # Generated fixture values only; no external SQL inputs.
-    return ("INSERT INTO outbox_event "
+    return ("INSERT INTO outbox "
             "(id, created_at, aggregate_id, aggregate_type, event_type, payload) "
             f"VALUES ('{payload['id']}', now(), '{key}', 'Listing', '{TOPIC}', "
             f"'{json.dumps(payload)}'::jsonb);\n")
@@ -170,7 +170,7 @@ def verify_delivery():
         assert expected in events, (expected, events)
     assert not any(value["id"] == rolled_back[1]["id"] for _, value in events), events
     assert sql("SELECT count(*) FROM pg_replication_slots WHERE slot_name='listing_outbox' AND active;") == "1"
-    assert sql("SELECT count(*) FROM pg_publication_tables WHERE pubname='listing_outbox' AND tablename='outbox_event';") == "1"
+    assert sql("SELECT count(*) FROM pg_publication_tables WHERE pubname='listing_outbox' AND tablename='outbox';") == "1"
     print("PASS: topics, commit-only delivery, JSON/key routing, rollback and restart recovery", flush=True)
 
 

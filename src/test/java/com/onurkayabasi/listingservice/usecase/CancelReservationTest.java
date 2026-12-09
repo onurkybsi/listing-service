@@ -88,12 +88,12 @@ final class CancelReservationTest {
         new Reservation(
             RESERVATION_ID,
             TIMESTAMP.minusSeconds(300),
+            now,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.CANCELLED,
             TIMESTAMP.minusSeconds(300),
             TIMESTAMP.plusSeconds(600),
-            now);
+            ReservationStatus.CANCELLED);
     var expectedListing =
         new Listing(
             LISTING_ID,
@@ -249,12 +249,12 @@ final class CancelReservationTest {
         new Reservation(
             RESERVATION_ID,
             TIMESTAMP.minusSeconds(300),
+            now,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.EXPIRED,
             TIMESTAMP.minusSeconds(300),
             TIMESTAMP.plusSeconds(600),
-            now);
+            ReservationStatus.EXPIRED);
     var expectedListing =
         new Listing(
             LISTING_ID,
@@ -331,11 +331,11 @@ final class CancelReservationTest {
     return new Reservation(
         RESERVATION_ID,
         TIMESTAMP.minusSeconds(300),
+        TIMESTAMP.minusSeconds(300),
         LISTING_ID,
         buyerId,
-        ReservationStatus.ACTIVE,
         TIMESTAMP.minusSeconds(300),
         TIMESTAMP.plusSeconds(600),
-        TIMESTAMP.minusSeconds(300));
+        ReservationStatus.ACTIVE);
   }
 }

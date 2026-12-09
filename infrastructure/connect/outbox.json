@@ -9,7 +9,7 @@
   "slot.name": "listing_outbox",
   "publication.name": "listing_outbox",
   "publication.autocreate.mode": "filtered",
-  "table.include.list": "public.outbox_event",
+  "table.include.list": "public.outbox",
   "transforms": "outbox",
   "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
   "transforms.outbox.table.field.event.key": "aggregate_id",

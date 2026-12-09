@@ -84,12 +84,12 @@ final class CompleteSaleTest {
         new Reservation(
             RESERVATION_ID,
             TIMESTAMP.minusSeconds(300),
+            now,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.COMPLETED,
             TIMESTAMP.minusSeconds(300),
             TIMESTAMP.plusSeconds(600),
-            now);
+            ReservationStatus.COMPLETED);
     var expectedListing =
         new Listing(
             LISTING_ID,
@@ -225,12 +225,12 @@ final class CompleteSaleTest {
         new Reservation(
             RESERVATION_ID,
             TIMESTAMP.minusSeconds(300),
+            now,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.EXPIRED,
             TIMESTAMP.minusSeconds(300),
             TIMESTAMP.plusSeconds(600),
-            now);
+            ReservationStatus.EXPIRED);
     var expectedListing =
         new Listing(
             LISTING_ID,
@@ -307,11 +307,11 @@ final class CompleteSaleTest {
     return new Reservation(
         RESERVATION_ID,
         TIMESTAMP.minusSeconds(300),
+        TIMESTAMP.minusSeconds(300),
         LISTING_ID,
         BUYER_ID,
-        ReservationStatus.ACTIVE,
         TIMESTAMP.minusSeconds(300),
         TIMESTAMP.plusSeconds(600),
-        TIMESTAMP.minusSeconds(300));
+        ReservationStatus.ACTIVE);
   }
 }

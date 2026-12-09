@@ -82,12 +82,12 @@ final class ExpireReservationsTest {
         new Reservation(
             expiringReservation.reservation().id(),
             TIMESTAMP.minusSeconds(900),
+            now,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.EXPIRED,
             TIMESTAMP.minusSeconds(900),
             TIMESTAMP,
-            now);
+            ReservationStatus.EXPIRED);
     var expectedListing = releasedListing(LISTING_ID, now);
     assertThat(actual).isEqualTo(expected);
     var order =
@@ -206,12 +206,12 @@ final class ExpireReservationsTest {
         new Reservation(
             new UUID(0, listingId.getLeastSignificantBits() + 10),
             expiresAt.minusSeconds(900),
+            expiresAt.minusSeconds(900),
             listingId,
             BUYER_ID,
-            ReservationStatus.ACTIVE,
             expiresAt.minusSeconds(900),
             expiresAt,
-            expiresAt.minusSeconds(900));
+            ReservationStatus.ACTIVE);
     return new ExpiringReservation(listing, reservation);
   }
 

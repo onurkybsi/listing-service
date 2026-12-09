@@ -67,7 +67,7 @@ sequenceDiagram
     W->>W: Read Clock.instant for expiresAtUpperBound
     W->>DB: ReservationRepository.findExpiredForUpdateSkipLocked(expiresAtUpperBound, limit)
     Note over W,DB: One query joins RESERVED listings with ACTIVE holds expiring at or before the upper bound
-    Note over W,DB: FOR UPDATE OF listing, reservation SKIP LOCKED under READ COMMITTED locks both rows
+    Note over W,DB: FOR UPDATE OF listings, reservations SKIP LOCKED under READ COMMITTED locks both rows
     Note over W,DB: Concurrently superseded holds may be omitted and reconsidered in a later batch
     DB-->>W: Bounded ExpiringReservation records ordered by expiry then listing ID: both row locks remain held
     loop Each locked reservation in the same transaction

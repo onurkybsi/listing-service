@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.FailedEvent.FAILED_EVENT;
+import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.FailedEvents.FAILED_EVENTS;
 import static java.time.ZoneOffset.UTC;
 import static java.util.UUID.randomUUID;
 import static org.jooq.JSONB.jsonb;
@@ -26,12 +26,12 @@ final class FailedEventRepositoryJooqImpl implements FailedEventRepository {
 
   @Override
   public <T> void insert(FailedEvent<T> event) {
-    dsl.insertInto(FAILED_EVENT)
-        .set(FAILED_EVENT.ID, randomUUID())
-        .set(FAILED_EVENT.CREATED_AT, clock.instant().atOffset(UTC))
-        .set(FAILED_EVENT.ORIGINAL_TOPIC, event.originalTopic())
-        .set(FAILED_EVENT.PAYLOAD, jsonb(jsonMapper.writeValueAsString(event.event())))
-        .set(FAILED_EVENT.ERROR, event.error())
+    dsl.insertInto(FAILED_EVENTS)
+        .set(FAILED_EVENTS.ID, randomUUID())
+        .set(FAILED_EVENTS.CREATED_AT, clock.instant().atOffset(UTC))
+        .set(FAILED_EVENTS.EVENT_TYPE, event.originalTopic())
+        .set(FAILED_EVENTS.PAYLOAD, jsonb(jsonMapper.writeValueAsString(event.event())))
+        .set(FAILED_EVENTS.ERROR, event.error())
         .execute();
   }
 }

@@ -9,7 +9,7 @@ sequenceDiagram
     participant Retry as RetryFailedEvent
   end
   participant ES as Elasticsearch via ListingSearchRepository
-  participant D as PostgreSQL failed_event via FailedEventRepository
+  participant D as PostgreSQL failed_events via FailedEventRepository
   actor Caller as Programmatic retry caller
 
   K->>Consumer: Deliver listing event with original topic

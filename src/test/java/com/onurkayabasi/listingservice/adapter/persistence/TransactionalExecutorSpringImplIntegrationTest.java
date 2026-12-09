@@ -37,7 +37,7 @@ final class TransactionalExecutorSpringImplIntegrationTest extends PostgresInteg
         var statement = connection.createStatement();
         var rows =
             statement.executeQuery(
-                "SELECT (SELECT count(*) FROM listing), (SELECT count(*) FROM outbox_event)")) {
+                "SELECT (SELECT count(*) FROM listings), (SELECT count(*) FROM outbox)")) {
       assertThat(rows.next()).isTrue();
       assertThat(rows.getInt(1)).isEqualTo(1);
       assertThat(rows.getInt(2)).isEqualTo(1);

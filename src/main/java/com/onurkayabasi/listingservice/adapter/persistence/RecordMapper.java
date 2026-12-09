@@ -1,7 +1,7 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.records.ListingRecord;
-import com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.records.ReservationRecord;
+import com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.records.ListingsRecord;
+import com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.records.ReservationsRecord;
 import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.domain.Reservation;
@@ -12,7 +12,7 @@ import java.util.Currency;
 final class RecordMapper {
   private RecordMapper() {}
 
-  static Listing toListing(ListingRecord record) {
+  static Listing toListing(ListingsRecord record) {
     return new Listing(
         record.getId(),
         record.getSellerId(),
@@ -22,19 +22,19 @@ final class RecordMapper {
         record.getDescription(),
         record.getPrice(),
         Currency.getInstance(record.getCurrency()),
-        ListingStatus.valueOf(record.getStatus()),
+        ListingStatus.valueOf(record.getStatus().getLiteral()),
         record.getUpdatedAt().toInstant());
   }
 
-  static Reservation toReservation(ReservationRecord record) {
+  static Reservation toReservation(ReservationsRecord record) {
     return new Reservation(
         record.getId(),
         record.getCreatedAt().toInstant(),
+        record.getUpdatedAt().toInstant(),
         record.getListingId(),
         record.getBuyerId(),
-        ReservationStatus.valueOf(record.getStatus()),
         record.getReservedAt().toInstant(),
         record.getExpiresAt().toInstant(),
-        record.getUpdatedAt().toInstant());
+        ReservationStatus.valueOf(record.getStatus().getLiteral()));
   }
 }

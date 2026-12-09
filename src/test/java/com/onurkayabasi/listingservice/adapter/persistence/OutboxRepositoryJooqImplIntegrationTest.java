@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.OutboxEvent.OUTBOX_EVENT;
+import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Outbox.OUTBOX;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.listing;
 import static java.util.UUID.randomUUID;
@@ -30,7 +30,7 @@ final class OutboxRepositoryJooqImplIntegrationTest extends PostgresIntegrationT
     underTest.insert(entry);
 
     // then
-    var actual = dsl.selectFrom(OUTBOX_EVENT).fetchSingle();
+    var actual = dsl.selectFrom(OUTBOX).fetchSingle();
     assertThat(actual.getId()).isEqualTo(entry.id());
     assertThat(actual.getCreatedAt().toInstant()).isEqualTo(entry.createdAt());
     assertThat(actual.getAggregateId()).isEqualTo(entry.aggregateId());

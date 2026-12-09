@@ -34,11 +34,11 @@ public final class Fixtures {
     return new Reservation(
         randomUUID(),
         NOW.minusSeconds(1800),
+        NOW.minusSeconds(1800),
         listingId,
         randomUUID(),
-        ReservationStatus.ACTIVE,
         NOW.minusSeconds(1800),
         expiresAt,
-        NOW.minusSeconds(1800));
+        ReservationStatus.ACTIVE);
   }
 }

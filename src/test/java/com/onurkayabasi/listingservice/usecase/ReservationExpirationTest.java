@@ -69,12 +69,12 @@ final class ReservationExpirationTest {
         new Reservation(
             RESERVATION_ID,
             TIMESTAMP.minusSeconds(901),
+            now,
             LISTING_ID,
             BUYER_ID,
-            ReservationStatus.EXPIRED,
             TIMESTAMP.minusSeconds(900),
             TIMESTAMP,
-            now);
+            ReservationStatus.EXPIRED);
     assertThat(actual).isEqualTo(expected);
     assertThat(listing).isEqualTo(listing());
     assertThat(reservation).isEqualTo(reservation());
@@ -131,11 +131,11 @@ final class ReservationExpirationTest {
     return new Reservation(
         RESERVATION_ID,
         TIMESTAMP.minusSeconds(901),
+        TIMESTAMP.minusSeconds(900),
         LISTING_ID,
         BUYER_ID,
-        ReservationStatus.ACTIVE,
         TIMESTAMP.minusSeconds(900),
         TIMESTAMP,
-        TIMESTAMP.minusSeconds(900));
+        ReservationStatus.ACTIVE);
   }
 }

@@ -4,20 +4,20 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Immutable reservation snapshot with entrypoint-validated input. Transitions change only status
- * and updatedAt in a new snapshot.
+ * Immutable reservation snapshot in database column order with entrypoint-validated input.
+ * Transitions change only status and updatedAt in a new snapshot.
  *
  * @param expiresAt expiry boundary, at or after which the hold is no longer valid
  */
 public record Reservation(
     UUID id,
     Instant createdAt,
+    Instant updatedAt,
     UUID listingId,
     UUID buyerId,
-    ReservationStatus status,
     Instant reservedAt,
     Instant expiresAt,
-    Instant updatedAt) {
+    ReservationStatus status) {
   /** Checks inclusive expiry regardless of status; callers supply post-lock time. */
   public boolean hasExpiredAt(Instant now) {
     return !now.isBefore(expiresAt);
@@ -29,7 +29,7 @@ public record Reservation(
       throw new IllegalStateException("Cannot cancel reservation with status " + status);
     }
     return new Reservation(
-        id, createdAt, listingId, buyerId, ReservationStatus.CANCELLED, reservedAt, expiresAt, now);
+        id, createdAt, now, listingId, buyerId, reservedAt, expiresAt, ReservationStatus.CANCELLED);
   }
 
   /** Completes an ACTIVE hold at {@code now}; the caller checks payment confirmation and expiry. */
@@ -38,7 +38,7 @@ public record Reservation(
       throw new IllegalStateException("Cannot complete reservation with status " + status);
     }
     return new Reservation(
-        id, createdAt, listingId, buyerId, ReservationStatus.COMPLETED, reservedAt, expiresAt, now);
+        id, createdAt, now, listingId, buyerId, reservedAt, expiresAt, ReservationStatus.COMPLETED);
   }
 
   /** Expires an ACTIVE hold at {@code now}; the caller verifies the expiry boundary. */
@@ -47,6 +47,6 @@ public record Reservation(
       throw new IllegalStateException("Cannot expire reservation with status " + status);
     }
     return new Reservation(
-        id, createdAt, listingId, buyerId, ReservationStatus.EXPIRED, reservedAt, expiresAt, now);
+        id, createdAt, now, listingId, buyerId, reservedAt, expiresAt, ReservationStatus.EXPIRED);
   }
 }

@@ -10,7 +10,7 @@ sequenceDiagram
   participant K as Kafka
   participant ES as Elasticsearch
 
-  Note over DB: T18 Compose provides PostgreSQL 18 with persistent storage, TCP readiness and logical WAL; T19 Flyway migrates before database access; connector follows in T24
+  Note over DB: T18/T19 PostgreSQL 18 persists logical WAL; Spring Boot validates/applies Flyway migrations before T24 Connect is started manually
   Seller->>API: POST /listings or PUT /listings/{id} with X-User-Id seller UUID
   Note over Seller,API: Header identity is trusted; no authentication or HTTP authorization layer
   Note over Seller,API: GlobalExceptionHandler maps validation to 400 and use-case failures to HTTP problem responses
@@ -49,9 +49,12 @@ sequenceDiagram
   API->>DB: Commit
   API-->>Seller: Success with listing ID and version
 
-  CDC->>DB: Read committed outbox insert
-  CDC->>K: Publish event keyed by listing ID
+  Note over CDC,K: T23 single-node KRaft persists logs and Connect state; listing-changed.v1 and Connect internal topics are initialized
+  CDC->>DB: Initial committed outbox snapshot, then committed inserts from pgoutput WAL
+  CDC->>K: T24 EventRouter publishes full JSON to event_type topic, keyed by aggregate_id (listing ID)
+  Note over DB,K: Persistent listing_outbox slot and Kafka offsets enable restart recovery; delivery is at least once
   Note over CDC,K: Compatible changes stay in the topic: breaking changes use a new topic
+  Note over K,ES: T25 initializes persistent listings-v1 mapping; consumer T27 and search adapter T26 remain planned
   K->>Consumer: Deliver event
   Consumer->>Index: Execute with validated event
   Index->>ES: Via ListingSearchRepository.apply: full document using listing ID and version

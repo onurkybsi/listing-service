@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "1s"
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": { "type": "keyword" },
+      "version": { "type": "long" },
+      "title": {
+        "type": "text",
+        "analyzer": "standard",
+        "fields": {
+          "autocomplete": { "type": "search_as_you_type", "analyzer": "standard" }
+        }
+      },
+      "description": { "type": "text", "analyzer": "standard" },
+      "price": { "type": "long" },
+      "currency": { "type": "keyword" },
+      "status": { "type": "keyword" }
+    }
+  }
+}

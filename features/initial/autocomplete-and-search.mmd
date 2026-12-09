@@ -25,7 +25,8 @@ sequenceDiagram
     API-->>UI: Search results
   end
 
-  Note over API,ES: T12 and T13 share SearchListings and search repository port; HTTP validation is implemented in T17; Elasticsearch remains planned T26
+  Note over API,ES: T12/T13 share SearchListings; T17 validates HTTP; T25 initializes persistent listings-v1; application adapter remains T26
+  Note over API,ES: T25 title.autocomplete uses search_as_you_type; title and description use standard text analysis; status is a keyword
   Note over API,ES: Healthy-system search freshness target is within 2 seconds
   Note over API,ES: Search results may be stale and do not guarantee availability
 

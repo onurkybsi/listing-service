@@ -7,8 +7,9 @@ repository port. Failure handling and direct retry (T15) use plain Java flows.
 Spring MVC HTTP adapters (T17) expose listing, reservation and search operations.
 PostgreSQL Compose setup (T18) and Flyway schema migrations (T19) are implemented.
 jOOQ generation and PostgreSQL repository adapters (T20) are implemented.
-Spring transaction wiring (T21) is implemented. Kafka and search infrastructure
-adapters remain later tasks.
+Spring transaction wiring (T21), Kafka infrastructure (T23), Debezium outbox
+delivery (T24), and Elasticsearch infrastructure and mapping (T25) are implemented.
+Elasticsearch application adapters (T26) and Kafka listeners (T27) remain later tasks.
 The diagrams describe the target system, including those planned integrations.
 
 ## Local PostgreSQL
@@ -25,7 +26,7 @@ volume mounted at `/var/lib/postgresql`, as required by the
 [official image's PostgreSQL 18 data layout](https://hub.docker.com/_/postgres).
 The major-version tag receives PostgreSQL 18 maintenance updates. The database,
 username and password are all `listing_service`, for local development. Connect
-from the host at `localhost:5432` or from future Compose services at `postgres:5432`.
+from the host at `localhost:5432` or from Compose services at `postgres:5432`.
 The host port binds only to loopback; set `POSTGRES_PORT` when port 5432 is occupied:
 
 ```sh
@@ -36,9 +37,9 @@ The health check uses TCP so the image's temporary initialization server does no
 report readiness. PostgreSQL starts with `wal_level=logical`, following the
 [logical replication requirements](https://www.postgresql.org/docs/18/logical-replication-config.html).
 Replication slot and WAL sender limits use PostgreSQL's defaults.
-The image's bootstrap user has superuser and replication privileges; the future
-local Debezium connector can use it with the built-in `pgoutput` plugin.
-Connector, publication and slot creation remain T24.
+The image's bootstrap user has superuser and replication privileges; the local
+Debezium connector uses it with the built-in `pgoutput` plugin. T24 automatically
+creates the filtered `listing_outbox` publication and persistent replication slot.
 The schema is managed by Flyway; see the migration workflow below.
 
 Inspect readiness and replication settings:
@@ -52,8 +53,181 @@ docker compose exec -T postgres psql -U listing_service -d listing_service \
 `docker compose down` removes the container and network while retaining database
 contents, including replication slots, in the named volume. Starting the service
 again reuses that data. `docker compose down --volumes` deletes the local database
-and its replication slots when a fresh database is wanted. Neither command runs
-Flyway or starts the application, Kafka, Elasticsearch or Debezium yet.
+and its replication slots when a fresh database is wanted. Starting only
+`postgres` does not run Flyway or start the other services. Spring Boot validates
+and applies migrations during application startup. The application is not
+containerized until T30; follow the startup ordering below before starting Connect.
+
+## Kafka, outbox delivery and Elasticsearch
+
+Spring Boot owns schema validation and migration. On a fresh database, start the
+system in this order; PostgreSQL health alone does not mean the outbox table exists.
+Full application startup still requires the Elasticsearch adapter from T26. At the
+current implementation stage, use the isolated infrastructure check below to verify
+T23–T25 independently.
+
+1. Start PostgreSQL, Kafka with its topic initialization, and Elasticsearch with
+   its index initialization:
+
+   ```sh
+   docker compose up -d --wait postgres
+   docker compose up -d kafka-init elasticsearch-init
+   docker compose wait kafka-init elasticsearch-init
+   ```
+
+2. Start Spring Boot in another terminal and wait for Flyway validation/migration
+   and application startup to complete successfully:
+
+   ```sh
+   ./gradlew bootRun
+   ```
+
+3. Start Connect and register the outbox connector only after that schema setup:
+
+   ```sh
+   docker compose up -d connect-init
+   docker compose wait connect-init
+   docker compose ps -a
+   ```
+
+Use the same ordering after schema changes. An existing connector resumes as soon
+as Connect starts, so stop Connect before restarting the application to apply new
+migrations. A bare `docker compose up -d` does not enforce this ordering while the
+application runs outside Compose. T30 will make connector startup wait for
+application readiness once the application is included in Compose.
+
+The one-shot initialization jobs exit with status zero on success and a nonzero
+status on failure; `compose wait` checks their exit status. The Connect health
+check covers REST availability; `connect-init` additionally waits for the connector
+task to run. Initialization can be repeated without deleting topics, connector
+offsets or index data. Inspect failures with
+`docker compose logs kafka-init connect connect-init elasticsearch-init` and the
+application's Flyway logs.
+
+The pinned images are Apache Kafka `4.1.1`, Debezium Connect `3.3.1.Final`,
+Elasticsearch `9.2.2` and curl `8.17.0`. Allocate several GB of Docker memory for
+the combined stack. If Elasticsearch reports a low `vm.max_map_count`, raise it
+in the Docker Linux VM according to the [Elasticsearch Docker requirements](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-prod).
+These are local development services with supplied credentials, plaintext Kafka
+and Elasticsearch security disabled; published ports bind to loopback. JVM heap
+sizing uses the image defaults, including automatic sizing for Elasticsearch.
+Connect uses its default worker group, internal-topic replication factors and
+offset-flush interval; event converters are configured on the outbox connector.
+
+| Service | Host address | Compose address | Host port override |
+| --- | --- | --- | --- |
+| PostgreSQL | `localhost:5432` | `postgres:5432` | `POSTGRES_PORT` |
+| Kafka | `localhost:9092` | `kafka:9092` | `KAFKA_PORT` |
+| Connect REST | `http://localhost:8083` | `http://connect:8083` | `CONNECT_PORT` |
+| Elasticsearch | `http://localhost:9200` | `http://elasticsearch:9200` | `ELASTICSEARCH_PORT` |
+
+Kafka runs a single combined broker/controller in KRaft mode with a named
+`kafka-data` volume. KRaft settings and the single-broker consumer-offset
+replication factor remain explicit because environment overrides replace the
+Kafka image's bundled server template. Its separate internal and external
+listeners advertise addresses reachable from Compose and the host respectively.
+[Topic initialization](infrastructure/kafka/init-topics.sh)
+creates only the application topic `listing-changed.v1`, with three partitions,
+one replica and seven-day retention. Payment and transport dead-letter topic
+initialization is deferred until the Kafka adapters need them in T27. Connect's
+`connect-configs`, `connect-offsets` and `connect-status` topics use compaction,
+one partition and one replica. Single-node storage survives container recreation
+but offers no node redundancy.
+
+The [Debezium connector](infrastructure/connect/outbox.json) captures only
+`public.outbox_event`. The [outbox EventRouter](https://debezium.io/documentation/reference/3.3/transformations/outbox-event-router.html)
+routes directly to the stored `event_type` (currently `listing-changed.v1`), keys
+records by `aggregate_id` (the listing ID), and retains the CDC timestamp as the
+Kafka record timestamp. The application occurrence time stays in `occurredAt`;
+the PostgreSQL `timestamptz` column is not used as a router timestamp override.
+It expands JSONB into the complete event object without a Connect schema envelope
+or a double-encoded JSON string. Event identity remains in the JSON and is also
+provided by the router's event-ID header. The event's nested payload keeps
+the listing version. No schema-version field is added. A new breaking contract
+requires a matching topic to be initialized before producers start using it.
+
+The connector keeps only required settings and behavior overrides. Defaults supply
+one task, PostgreSQL port 5432, an initial snapshot, retention of the replication
+slot on shutdown, event ID column `id`, payload column `payload` and no error
+tolerance. The router filters delete events and tombstones, so a separate
+`tombstones.on.delete` override is unnecessary. The existing slot and publication
+names remain stable to preserve recovery state.
+
+| Configuration field | Purpose |
+| --- | --- |
+| `connector.class` | Selects the Debezium PostgreSQL source connector. |
+| `database.hostname` | PostgreSQL's Compose hostname, `postgres`. |
+| `database.user` | Database login used for snapshots and logical replication. |
+| `database.password` | Password for that login in the local setup. |
+| `database.dbname` | Database containing the outbox table. |
+| `topic.prefix` | Required Debezium source namespace; EventRouter overrides the final event topic name. |
+| `plugin.name` | Uses PostgreSQL's built-in `pgoutput` decoder instead of the default `decoderbufs`. |
+| `slot.name` | Names the persistent replication slot that retains the WAL needed for recovery. |
+| `publication.name` | Names the PostgreSQL publication used by `pgoutput`. |
+| `publication.autocreate.mode` | Creates or updates that publication to include only captured tables (`filtered`). |
+| `table.include.list` | Restricts capture to `public.outbox_event`. |
+| `transforms` | Enables the transformation alias `outbox`. |
+| `transforms.outbox.type` | Implements that alias with Debezium's outbox EventRouter. |
+| `transforms.outbox.table.field.event.key` | Uses `aggregate_id` as the Kafka key, grouping a listing's events in one partition. |
+| `transforms.outbox.route.by.field` | Reads the destination contract/topic from `event_type`. |
+| `transforms.outbox.route.topic.replacement` | Uses that value directly, without the default `outbox.event.` prefix. |
+| `transforms.outbox.table.expand.json.payload` | Expands the JSON payload into an event object rather than an escaped JSON string. |
+| `transforms.outbox.table.op.invalid.behavior` | Stops processing on unexpected outbox updates (`fatal`), instead of warning and skipping them. |
+| `key.converter` | Serializes the aggregate ID as a plain string Kafka key. |
+| `value.converter` | Selects JSON conversion at connector scope so its schema-envelope setting applies. |
+| `value.converter.schemas.enable` | Emits the event JSON without a Connect schema envelope. |
+
+`connect-init` uses an idempotent REST `PUT` to register the connector. The first
+run snapshots existing committed outbox rows, then streams WAL using `pgoutput`.
+Only committed inserts reach Kafka; rolled-back transactions do not. The connector
+retains its replication slot on shutdown and resumes from Kafka-backed offsets
+after restart. Delivery is at least once: a crash can replay an event, so T26/T27
+must still handle duplicate and out-of-order listing versions. Unexpected updates
+to the append-only outbox stop the connector rather than silently skipping them.
+No connector-level error tolerance or automatic dead-letter recovery is enabled.
+Keep the outbox and slot until consumers and recovery requirements allow a future
+retention policy; a stopped connector can retain WAL and consume database disk.
+
+The [index mapping](infrastructure/elasticsearch/listings.json) creates
+`listings-v1` with one shard, zero replicas and a one-second refresh interval.
+`id`, `currency` and `status` are keywords; `price` and `version` are longs.
+`title` and `description` use the standard text analyzer for fuzzy matching, while
+`title.autocomplete` is a [search-as-you-type field](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/search-as-you-type)
+for title-prefix queries. Dynamic fields are rejected. The index stores snapshots,
+including unavailable states; every search must filter `status=AVAILABLE`.
+
+T26 can use `multi_match` with `type=bool_prefix` over `title.autocomplete`,
+`title.autocomplete._2gram` and `title.autocomplete._3gram`, without fuzziness, for
+autocomplete. Fuzzy search can use `multi_match` over `title^3` and `description`
+with `fuzziness=AUTO`, `prefix_length=1` and `max_expansions=50`. The infrastructure
+verification exercises these queries and the availability filter. Application
+search wiring, request bounds and atomic external-version enforcement remain T26.
+The mapping's `version` field alone does not enforce document ordering.
+
+Elasticsearch's named `elasticsearch-data` volume retains documents and mappings.
+Initialization creates the index only if missing and leaves an existing index
+unchanged. Mapping changes require an explicit migration or a new index and reindex;
+editing the JSON does not update an existing index. For a full local reset,
+`docker compose down --volumes` deletes **all** database, Kafka and search data,
+including replication slots and Connect offsets. Reset these together; retaining
+only part of the CDC state can prevent recovery or replay old data.
+
+Run the repeatable infrastructure check with Docker and Python 3 available:
+
+```sh
+python3 scripts/verify-infrastructure.py
+```
+
+The script uses a unique Compose project and temporary host ports, applies the
+production migrations using a disposable Flyway CLI `11.15.0` container as
+test-only setup, verifies an initial outbox snapshot, uncommitted/committed
+and rolled-back delivery, listing-key/full-JSON routing, topic creation, and
+recovery of an event committed while Connect is stopped. It recreates containers
+with their volumes retained, verifies prefix and fuzzy queries plus unavailable
+filtering, checks Elasticsearch persistence and repeated initialization, and
+removes only its own project and volumes on exit. This is separate from the Java
+unit/HTTP tests and `databaseTest`; it does not start application consumers or
+claim end-to-end search convergence.
 
 ## Database migrations
 

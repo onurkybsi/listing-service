@@ -1,0 +1,23 @@
+{
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "database.hostname": "postgres",
+  "database.user": "listing_service",
+  "database.password": "listing_service",
+  "database.dbname": "listing_service",
+  "topic.prefix": "listing-service",
+  "plugin.name": "pgoutput",
+  "slot.name": "listing_outbox",
+  "publication.name": "listing_outbox",
+  "publication.autocreate.mode": "filtered",
+  "table.include.list": "public.outbox_event",
+  "transforms": "outbox",
+  "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+  "transforms.outbox.table.field.event.key": "aggregate_id",
+  "transforms.outbox.route.by.field": "event_type",
+  "transforms.outbox.route.topic.replacement": "${routedByValue}",
+  "transforms.outbox.table.expand.json.payload": "true",
+  "transforms.outbox.table.op.invalid.behavior": "fatal",
+  "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "value.converter.schemas.enable": "false"
+}

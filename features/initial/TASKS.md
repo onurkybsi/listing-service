@@ -179,12 +179,13 @@ reuse the application flows rather than duplicating business rules.
   cancellation/completion/expiry races using real PostgreSQL connections. Verify
   disjoint skip-locked expiry batches, omission of concurrently superseded holds and
   whole-batch rollback when a later expiration fails.
-- [ ] **T23 — Add Kafka to Compose.** Use single-node KRaft mode, persistent storage,
-  and initialization for event and dead-letter topics.
-- [ ] **T24 — Add Debezium/Kafka Connect.** Automate outbox connector registration,
+- [x] **T23 — Add Kafka to Compose.** Use single-node KRaft mode, persistent storage,
+  and initialization for `listing-changed.v1` and Connect internal topics. Defer
+  payment and transport dead-letter topics until needed by T27.
+- [x] **T24 — Add Debezium/Kafka Connect.** Automate outbox connector registration,
   route by the stored versioned event contract and key events by listing ID. Verify
   commit-only delivery and restart recovery.
-- [ ] **T25 — Add Elasticsearch and its mapping.** Configure Compose persistence,
+- [x] **T25 — Add Elasticsearch and its mapping.** Configure Compose persistence,
   health checks and index initialization supporting prefix/fuzzy queries.
 - [ ] **T26 — Implement Elasticsearch adapters.** Implement search and versioned
   indexing interfaces; filter unavailable listings and prevent older events from

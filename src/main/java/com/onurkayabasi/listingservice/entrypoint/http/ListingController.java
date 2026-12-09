@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Header identities are trusted without authentication. */
 @RestController
 @RequestMapping("/listings")
 final class ListingController {

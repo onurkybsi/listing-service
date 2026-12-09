@@ -12,7 +12,6 @@ public final class IndexListingChangedEvent {
     this.listingSearchRepository = listingSearchRepository;
   }
 
-  /** Attempts indexing once. The caller handles failure recording and redelivery. */
   public IndexingResult execute(Command command) {
     var payload = command.event().payload();
     var listing =

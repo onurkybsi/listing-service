@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
+import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
@@ -108,6 +109,7 @@ final class UpdateListingTest {
     var now = previous.expiresAt().plusNanos(nanosAfterExpiry);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED, 7)));
+    when(clock.getZone()).thenReturn(UTC);
     when(clock.instant()).thenReturn(now.toInstant());
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(previous));
 
@@ -160,6 +162,7 @@ final class UpdateListingTest {
     order.verify(transactionalExecutor).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(clock).instant();
+    order.verify(clock).getZone();
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
     order.verify(reservationRepository).update(expectedExpired);
     order.verify(listingRepository).update(expectedReleased);
@@ -229,6 +232,7 @@ final class UpdateListingTest {
     var command = command("EUR");
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED, 7)));
+    when(clock.getZone()).thenReturn(UTC);
     when(clock.instant()).thenReturn(TIMESTAMP.plusSeconds(120).toInstant());
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.empty());
 
@@ -243,6 +247,7 @@ final class UpdateListingTest {
     order.verify(transactionalExecutor).execute(any());
     order.verify(listingRepository).findByForUpdate(LISTING_ID);
     order.verify(clock).instant();
+    order.verify(clock).getZone();
     order.verify(reservationRepository).findActiveBy(LISTING_ID);
     verifyNoMoreInteractions(
         transactionalExecutor, listingRepository, clock, reservationRepository);
@@ -255,6 +260,7 @@ final class UpdateListingTest {
     var command = command("EUR");
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED, 7)));
+    when(clock.getZone()).thenReturn(UTC);
     when(clock.instant()).thenReturn(TIMESTAMP.plusSeconds(120).toInstant());
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation()));
 

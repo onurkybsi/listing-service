@@ -43,6 +43,7 @@ public final class UpdateListing {
   public Result execute(Command command) {
     return transactionalExecutor.execute(() -> {
       var listing = lockListing(command);
+      ensureSeller(command, listing);
       return switch (listing.status()) {
         case AVAILABLE -> updateAvailable(command, listing, clock.instant().atOffset(UTC));
         case RESERVED -> updateReserved(command, listing);
@@ -52,14 +53,9 @@ public final class UpdateListing {
   }
 
   private Listing lockListing(Command command) {
-    var listing =
-        listingRepository
-            .findByForUpdate(command.id())
-            .orElseThrow(() -> new NotFoundException("Listing not found: " + command.id()));
-    if (!listing.sellerId().equals(command.sellerId())) {
-      throw new ForbiddenException("Only the seller can update listing: " + listing.id());
-    }
-    return listing;
+    return listingRepository
+        .findByForUpdate(command.id())
+        .orElseThrow(() -> new NotFoundException("Listing not found: " + command.id()));
   }
 
   private Result updateAvailable(Command command, Listing listing, OffsetDateTime now) {
@@ -81,7 +77,7 @@ public final class UpdateListing {
   }
 
   private Result updateReserved(Command command, Listing listing) {
-    var now = clock.instant().atOffset(UTC);
+    var now = OffsetDateTime.now(clock);
     var reservation =
         reservationRepository
             .findActiveBy(listing.id())
@@ -96,6 +92,12 @@ public final class UpdateListing {
 
   private static Result rejectSold(Listing listing) {
     throw new ConflictException("Listing is not available: " + listing.id());
+  }
+
+  private static void ensureSeller(Command command, Listing listing) {
+    if (!listing.sellerId().equals(command.sellerId())) {
+      throw new ForbiddenException("Only the seller can update listing: " + listing.id());
+    }
   }
 
   public record Command(

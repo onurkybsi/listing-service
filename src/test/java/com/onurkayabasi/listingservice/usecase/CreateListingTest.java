@@ -38,7 +38,7 @@ final class CreateListingTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"EUR", "JPY", "KWD"})
-  void should_InsertListingAndInitialEventInTransaction_When_InputIsValid(String currencyCode) {
+  void should_InsertListingAndInitialEventInTransaction(String currencyCode) {
     // given
     var command = command(currencyCode);
     when(transactionalExecutor.execute(any()))

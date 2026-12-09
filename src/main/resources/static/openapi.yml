@@ -61,8 +61,8 @@ paths:
     put:
       tags: [Listings]
       operationId: updateListing
-      summary: Replace a listing's editable fields
-      description: Only the seller can edit an available listing.
+      summary: Replace an available listing's editable fields
+      description: Only the seller can edit a listing.
       parameters:
         - $ref: '#/components/parameters/UserId'
       requestBody:

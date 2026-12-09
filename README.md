@@ -343,8 +343,8 @@ statuses and timestamps; PostgreSQL timestamps retain microsecond precision.
 `Listing` components follow the `listings` column order: `id`, `createdAt`,
 `updatedAt`, `sellerId`, `title`, `description`, `price`, `currency`, `status`,
 `version`. Listing and reservation timestamps, repository expiry cutoffs, and
-use-case time values use `OffsetDateTime` at UTC. Database reads normalize the
-offset while preserving the instant. Clock reads convert immediately to UTC;
+use-case time values use `OffsetDateTime`. Database reads retain the returned
+offset. Clock reads convert immediately to UTC;
 test clocks convert back to `Instant` only where required by the Java `Clock` API.
 Updates preserve immutable identities and creation/hold times and throw when the
 target row is missing. Constraint and database failures propagate to the caller.

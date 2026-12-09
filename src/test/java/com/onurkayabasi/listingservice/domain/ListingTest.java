@@ -19,7 +19,7 @@ final class ListingTest {
   @Nested
   final class Reserve {
     @Test
-    void should_ReturnReservedRevisionWithoutChangingOriginal_When_ListingIsAvailable() {
+    void should_TransitionToReserved() {
       // given
       var listing = listing(ListingStatus.AVAILABLE, 7);
       var now = TIMESTAMP.plusSeconds(60);
@@ -77,7 +77,7 @@ final class ListingTest {
   @Nested
   final class Release {
     @Test
-    void should_ReturnAvailableRevisionWithoutChangingOriginal_When_ListingIsReserved() {
+    void should_TransitionToAvailable() {
       // given
       var listing = listing(ListingStatus.RESERVED, 7);
       var now = TIMESTAMP.plusSeconds(60);
@@ -135,7 +135,7 @@ final class ListingTest {
   @Nested
   final class Sell {
     @Test
-    void should_ReturnSoldRevisionWithoutChangingOriginal_When_ListingIsReserved() {
+    void should_TransitionToSold() {
       // given
       var listing = listing(ListingStatus.RESERVED, 7);
       var now = TIMESTAMP.plusSeconds(60);

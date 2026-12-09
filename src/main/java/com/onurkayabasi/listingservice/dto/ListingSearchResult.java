@@ -4,7 +4,8 @@ import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
 import java.util.List;
 
 /**
- * Available indexed matches in relevance order. Incomplete results may omit matches or have partial
- * ranking after timeouts or shard failures.
+ * {@code AVAILABLE} listing matches in relevance order, with an indication of partial results.
+ *
+ * @param incomplete whether the search timed out or any shards failed
  */
 public record ListingSearchResult(List<ListingSearchProjection> listings, boolean incomplete) {}

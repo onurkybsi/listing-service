@@ -4,7 +4,7 @@ import java.util.Currency;
 import java.util.UUID;
 
 /**
- * Includes unavailable states to replace stale availability.
+ * Listing data indexed for search.
  *
  * @param price amount in the minor unit of {@code currency}
  */

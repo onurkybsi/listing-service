@@ -2,66 +2,34 @@ sequenceDiagram
   actor Seller
   box Listing service
     participant API as Listing API
-    participant Consumer as Kafka consumer
-    participant Index as IndexListingChangedEvent
+    participant Consumer as Listing indexer
   end
   participant DB as PostgreSQL
   participant CDC as Debezium
   participant K as Kafka
   participant ES as Elasticsearch
 
-  Note over DB: T18/T19 PostgreSQL 18 persists logical WAL; Spring Boot validates/applies Flyway migrations before T24 Connect is started manually
-  Seller->>API: POST /listings or PUT /listings/{id} with X-User-Id seller UUID
-  Note over Seller,API: Header identity is trusted; no authentication or HTTP authorization layer
-  Note over Seller,API: GlobalExceptionHandler maps validation to 400 and use-case failures to HTTP problem responses
-  API->>API: Validate request DTO with Jakarta Bean Validation before model conversion
+  Seller->>API: Create or update listing
+  API->>API: Validate input
   API->>DB: Begin transaction
-  Note over API,DB: T21 TransactionalExecutorSpringImpl uses Spring TransactionTemplate at READ COMMITTED; jOOQ state and outbox writes share its connection
-  Note over API,DB: TransactionalExecutor.execute commits state and outbox together or rolls back on callback failure
 
-  opt Existing listing
-    API->>DB: Lock listing via ListingRepository.findByForUpdate(id)
-    Note over API,DB: Missing listing raises NotFoundException
-    API->>API: Verify seller and reject SOLD before reading time or changing state
-    Note over API,DB: Wrong seller raises ForbiddenException, SOLD raises ConflictException
-  end
-
-  API->>API: Read time after any lock wait
-  Note over API,DB: CreateListing and UpdateListing read the configured application Clock.instant
-
-  opt Existing listing
-    API->>DB: Recheck reservation expiry and availability
-    Note over API,DB: ReservationExpiration releases an expired hold and inserts its event before the edit in the same transaction
-    Note over API,DB: An unexpired reservation raises ConflictException without writes
+  opt Update existing listing
+    API->>DB: Load and lock listing
+    API->>API: Verify ownership and availability
+    Note over API,DB: Release an expired reservation before editing
   end
 
   API->>DB: Save listing with new version
-  Note over API,DB: CreateListing uses ListingRepository.insert: new ID, AVAILABLE, version 1, equal createdAt/updatedAt
-  Note over API,DB: UpdateListing replaces editable fields and increments version, preserving identity/seller/createdAt
-  Note over API,DB: Update requires AVAILABLE status after any expiry release
-  API->>API: Wrap ListingChangedEvent in generic OutboxEntry with listing routing metadata
-  API->>DB: OutboxRepository.insert accepts OutboxEntry and stores its metadata and serialized payload
-  Note over API,DB: ListingChangedEvent.toOutboxEntry supplies the event ID, listing aggregate ID, Listing type and listing-changed.v1 contract
-  Note over API,DB: ListingChangedEvent carries event ID, occurrence time and nested Payload
-  Note over API,ES: Payload contains listing id/version, title, description, price in currency minor units, currency and status
-  Note over API,DB: Caller supplies aggregate_id and event_type; the adapter is event-agnostic and the listing version remains in JSON
-  Note over DB,K: Stored event_type identifies the versioned contract for topic routing
+  API->>DB: Insert listing-changed outbox event
   API->>DB: Commit
+  Note over API,DB: Listing and outbox changes commit together
   API-->>Seller: Success with listing ID and version
 
-  Note over CDC,K: T23 single-node KRaft persists logs and Connect state; listing-changed.v1 and Connect internal topics are initialized
-  CDC->>DB: Initial committed outbox snapshot, then committed inserts from pgoutput WAL
-  CDC->>K: T24 EventRouter publishes full JSON to event_type topic, keyed by aggregate_id (listing ID)
-  Note over DB,K: Persistent listing_outbox slot and Kafka offsets enable restart recovery; delivery is at least once
-  Note over CDC,K: Compatible changes stay in the topic: breaking changes use a new topic
-  Note over K,ES: T25 initializes persistent listings-v1 mapping; T26 search adapter and T27 listing-change consumer implemented
+  CDC->>DB: Read committed outbox events
+  CDC->>K: Publish listing-changed event keyed by listing ID
+  Note over CDC,K: Events may be delivered more than once
   K->>Consumer: Deliver event
-  Note over Consumer,Index: Dedicated listing container factory deserializes trusted payloads into ListingChangedEvent; shared Kafka config has no default event type
-  Consumer->>Index: Execute with event
-  Index->>ES: Via ListingSearchRepository.apply: full document using listing ID and version
-  Note over Index,ES: T26 Elastic Java client uses external versioning; retains unavailable documents; only version_conflict_engine_exception means duplicate/older
-  ES-->>Index: Applied or verified DuplicateOrOlder
-  Index-->>Consumer: Applied or DuplicateOrOlder
-  Note over Consumer,Index: Shared Kafka handler retries up to the limit; FailedEventRecoverer records exhausted, permanent and unexpected failures for any payload type
-  Note over Consumer,Index: Recoverer calls RecordFailedEvent directly; JDBC auto-commit makes its single INSERT durable before recovery succeeds
-  Consumer->>K: Commit processed offsets using default synchronous BATCH mode
+  Consumer->>ES: Apply listing document and version
+  Note over Consumer,ES: Ignore duplicate or older versions
+  ES-->>Consumer: Applied or skipped
+  Consumer->>K: Acknowledge processed event

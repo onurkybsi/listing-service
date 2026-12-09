@@ -147,6 +147,7 @@ paths:
       tags: [Search]
       operationId: autocompleteListings
       summary: Match available listing titles by prefix
+      description: Returns available matches even if query execution times out or some shards fail.
       parameters:
         - $ref: '#/components/parameters/Query'
         - name: limit
@@ -170,6 +171,8 @@ paths:
                   $ref: '#/components/schemas/SearchProjection'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /listings/search:
@@ -177,7 +180,7 @@ paths:
       tags: [Search]
       operationId: searchListings
       summary: Search available listing titles and descriptions with typo tolerance
-      description: Returns matches in descending relevance order.
+      description: Returns available matches in descending relevance order, including partial results on query timeouts or shard failures.
       parameters:
         - $ref: '#/components/parameters/Query'
         - name: limit
@@ -201,6 +204,8 @@ paths:
                   $ref: '#/components/schemas/SearchProjection'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
 components:
@@ -287,6 +292,16 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: Search could not return a response due to a temporary dependency failure
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            status: 503
+            title: Service Unavailable
+            detail: Service temporarily unavailable
     InternalServerError:
       description: Internal server error
       content:

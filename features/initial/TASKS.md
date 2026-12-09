@@ -187,11 +187,17 @@ reuse the application flows rather than duplicating business rules.
   commit-only delivery and restart recovery.
 - [x] **T25 — Add Elasticsearch and its mapping.** Configure Compose persistence,
   health checks and index initialization supporting prefix/fuzzy queries.
-- [ ] **T26 — Implement Elasticsearch adapters.** Implement search and versioned
+- [x] **T26 — Implement Elasticsearch adapters.** Implement search and versioned
   indexing interfaces; filter unavailable listings and prevent older events from
   overwriting newer documents. Choose a client library where it adds value; a custom
   HTTP client is not required. Keep client types behind the adapters and bound
-  request time and concurrent work.
+  request time. Accept partial matches for autocomplete and fuzzy search on query
+  timeouts or shard failures. The repository returns an incomplete indicator without
+  logging; `SearchListings` logs WARN for incomplete execution and discards the
+  indicator before returning matches to the controller. Both endpoints return
+  projection arrays without exposing an incomplete indicator, including when
+  partial matches are empty. Transport and total search failures
+  still propagate.
 - [ ] **T27 — Add Kafka listener adapters.** Delegate listing changes directly to
   `IndexListingChangedEvent` and Payment Service payment-completion confirmations to
   `CompleteSale` using reservation and listing IDs. Validate incoming contracts at

@@ -15,7 +15,7 @@ sequenceDiagram
   K->>Consumer: Deliver listing event with original topic
   Consumer->>Index: Execute with validated event
   Index->>ES: Apply full snapshot with listing ID and version
-  Note over Index,ES: T14/T15 define flows against ports; Elasticsearch version enforcement arrives in T26
+  Note over Index,ES: T26 enforces external versions atomically; typed version conflicts mean duplicate/older; temporary failures are retryable
   Note over Index,ES: Retain RESERVED and SOLD snapshots; only strictly newer versions replace documents
 
   alt Applied or verified duplicate/older

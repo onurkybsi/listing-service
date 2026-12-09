@@ -9,7 +9,8 @@ PostgreSQL Compose setup (T18) and Flyway schema migrations (T19) are implemente
 jOOQ generation and PostgreSQL repository adapters (T20) are implemented.
 Spring transaction wiring (T21), Kafka infrastructure (T23), Debezium outbox
 delivery (T24), and Elasticsearch infrastructure and mapping (T25) are implemented.
-Elasticsearch application adapters (T26) and Kafka listeners (T27) remain later tasks.
+Elasticsearch search and versioned indexing adapters (T26) are implemented.
+Kafka listeners (T27) remain a later task.
 The diagrams describe the target system, including those planned integrations.
 
 ## Local PostgreSQL
@@ -62,9 +63,7 @@ containerized until T30; follow the startup ordering below before starting Conne
 
 Spring Boot owns schema validation and migration. On a fresh database, start the
 system in this order; PostgreSQL health alone does not mean the outbox table exists.
-Full application startup still requires the Elasticsearch adapter from T26. At the
-current implementation stage, use the isolated infrastructure check below to verify
-T23–T25 independently.
+Use the isolated infrastructure check below to verify T23–T25 independently.
 
 1. Start PostgreSQL, Kafka with its topic initialization, and Elasticsearch with
    its index initialization:
@@ -105,7 +104,7 @@ offsets or index data. Inspect failures with
 application's Flyway logs.
 
 The pinned images are Apache Kafka `4.1.1`, Debezium Connect `3.3.1.Final`,
-Elasticsearch `9.2.2` and curl `8.17.0`. Allocate several GB of Docker memory for
+Elasticsearch `9.6.0` and curl `8.17.0`. Allocate several GB of Docker memory for
 the combined stack. If Elasticsearch reports a low `vm.max_map_count`, raise it
 in the Docker Linux VM according to the [Elasticsearch Docker requirements](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-prod).
 These are local development services with supplied credentials, plaintext Kafka
@@ -181,8 +180,8 @@ names remain stable to preserve recovery state.
 run snapshots existing committed outbox rows, then streams WAL using `pgoutput`.
 Only committed inserts reach Kafka; rolled-back transactions do not. The connector
 retains its replication slot on shutdown and resumes from Kafka-backed offsets
-after restart. Delivery is at least once: a crash can replay an event, so T26/T27
-must still handle duplicate and out-of-order listing versions. Unexpected updates
+after restart. Delivery is at least once: a crash can replay an event, so T26 rejects
+duplicate and out-of-order listing versions; T27 will delegate delivery. Unexpected updates
 to the append-only outbox stop the connector rather than silently skipping them.
 No connector-level error tolerance or automatic dead-letter recovery is enabled.
 Keep the outbox and slot until consumers and recovery requirements allow a future
@@ -196,12 +195,12 @@ The [index mapping](infrastructure/elasticsearch/listings.json) creates
 for title-prefix queries. Dynamic fields are rejected. The index stores snapshots,
 including unavailable states; every search must filter `status=AVAILABLE`.
 
-T26 can use `multi_match` with `type=bool_prefix` over `title.autocomplete`,
+T26 uses `multi_match` with `type=bool_prefix` over `title.autocomplete`,
 `title.autocomplete._2gram` and `title.autocomplete._3gram`, without fuzziness, for
-autocomplete. Fuzzy search can use `multi_match` over `title^3` and `description`
-with `fuzziness=AUTO`, `prefix_length=1` and `max_expansions=50`. The infrastructure
-verification exercises these queries and the availability filter. Application
-search wiring, request bounds and atomic external-version enforcement remain T26.
+autocomplete. Fuzzy search uses `multi_match` over `title^3` and `description`
+with `fuzziness=AUTO:3,6`, `prefix_length=1` and `max_expansions=25`. Infrastructure
+verification exercises representative queries and the availability filter; T26
+adapter tests verify production queries and atomic external-version enforcement.
 The mapping's `version` field alone does not enforce document ordering.
 
 Elasticsearch's named `elasticsearch-data` volume retains documents and mappings.
@@ -228,6 +227,47 @@ filtering, checks Elasticsearch persistence and repeated initialization, and
 removes only its own project and volumes on exit. This is separate from the Java
 unit/HTTP tests and `databaseTest`; it does not start application consumers or
 claim end-to-end search convergence.
+
+## Elasticsearch application adapter
+
+`ListingSearchRepositoryElasticsearchImpl` uses Elastic's Java API and REST 5
+clients pinned to `9.6.0`, matching the Compose server. Client types and the stored
+JSON document remain inside `adapter.search`. `elasticsearch.url` defaults to
+`http://localhost:9200` and respects `ELASTICSEARCH_PORT`; use `ELASTICSEARCH_URL`
+for another node. Initialize `listings-v1` before serving searches.
+
+Autocomplete uses `bool_prefix` over `title.autocomplete` and its two/three-gram
+fields without fuzziness. Fuzzy search uses `title^3` and `description`,
+`AUTO:3,6` fuzziness, a one-character exact prefix and at most 25 expansions.
+Both queries filter `AVAILABLE`, use score order and the caller's validated limit,
+and disable total-hit counting. Each shard query has a one-second timeout.
+Both endpoints accept available matches from partial responses. Requests use the
+cluster setting `search.default_allow_partial_results`, which defaults to `true`.
+The repository reports whether query execution was incomplete without logging.
+`SearchListings` logs a WARN with the search type and returned match count for
+incomplete responses, including empty ones, then returns only the listings.
+Both endpoints return projection arrays. Partial results may omit matches or affect ranking.
+A complete response remains eventually consistent. Transport failures and errors
+that prevent Elasticsearch from returning results still propagate.
+
+Index writes use the listing UUID as document ID and strict external versioning.
+Only a `409 version_conflict_engine_exception` proves duplicate/older delivery.
+Full snapshots include unavailable states, retaining their version fence so stale
+availability cannot reappear. A later available version can replace that snapshot.
+No refresh is forced per write; the configured one-second refresh governs visibility.
+
+I/O failures, HTTP 408/429 and server errors raise `RetryableException`; other
+Elasticsearch rejections raise `PermanentException`. Transport connection timeout is one second,
+socket and response timeouts are two seconds, and pool leasing waits at most
+100 ms. Unknown client/runtime failures propagate. Spring closes the transport at
+shutdown. Version 9.6.0 handles compression without the earlier Apache
+decompression workaround. Compression remains disabled by default.
+
+Run `./gradlew elasticsearchTest` with Docker to verify production mappings,
+prefix/fuzzy behavior, relevance ordering, availability filtering and
+versioned updates with duplicate/out-of-order delivery against an isolated
+Elasticsearch 9.6.0 container. `./gradlew test` covers failure classification,
+partial-result handling and use-case warning logs. Kafka-to-index delivery remains T27.
 
 ## Database migrations
 
@@ -263,8 +303,7 @@ Custom beans that access the database during initialization must use
 The default JDBC URL is `jdbc:postgresql://localhost:5432/listing_service`, using
 the local Compose credentials; `POSTGRES_PORT` also changes the application's default
 port. Override `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and
-`SPRING_DATASOURCE_PASSWORD` for other environments. The complete application still
-requires the search port implementation from T26.
+`SPRING_DATASOURCE_PASSWORD` for other environments.
 Schema changes belong in new versioned migrations; do not edit an applied migration.
 
 Migration application, validation and constraints were verified against a clean
@@ -399,7 +438,7 @@ package wires the eight application use cases through package-private constructo
 to `ListingRepository`, `ReservationRepository`, `OutboxRepository`,
 `ListingSearchRepository`, `TransactionalExecutor` and the configured clock. Normal
 runtime startup requires those port beans. PostgreSQL repository beans are supplied
-by T20 and the transaction adapter by T21; search remains T26. The flow and HTTP
+by T20, the transaction adapter by T21 and the search adapter by T26. The flow and HTTP
 tests use mocks, while repository tests use isolated PostgreSQL instances.
 The expiration use case does not run automatically; scheduling remains T28.
 
@@ -577,7 +616,7 @@ direct retry outcomes, generic event/result types, original topic preservation,
 failure diagnostics, persistence error propagation and explicit repeated attempts.
 Kafka delivery classification, retry/redelivery, recovery failure and acknowledgment
 checks remain T27, alongside malformed-message dead-letter publication. Elasticsearch
-version enforcement remains T26; PostgreSQL failure persistence is implemented in T20.
+version enforcement is implemented in T26; PostgreSQL failure persistence is implemented in T20.
 
 Application flows use `TransactionalExecutor.execute` to keep repository changes and
 outbox inserts in one atomic operation. Its synchronous callback runs once; its
@@ -604,7 +643,7 @@ time read. Prices and currencies pass through unchanged. Any failure propagates 
 the transaction boundary; the result is returned only after successful commit.
 `ListingChangedEvent.toOutboxEntry()` supplies `listing-changed.v1` as the event contract for routing.
 These ports and the use case live under `com.onurkayabasi.listingservice` and reuse
-the existing domain and transaction types. Kafka and search adapter implementations remain later tasks.
+the existing domain and transaction types. The Kafka adapter remains T27; the search adapter is implemented in T26.
 
 `ReadListing.execute(Command)` retrieves the authoritative listing through
 `ListingRepository.findBy(id)`, including reserved or sold listings. Missing
@@ -622,10 +661,13 @@ delegates to `ListingSearchRepository.fuzzySearch` for typo-tolerant title and
 description matches in descending relevance order. Both repository methods filter
 indexed `AVAILABLE` listings and return at most the requested limit.
 
-The use case preserves adapter order, returns an empty list when there are no
-matches, and propagates search failures without database reads, transactions or
-writes. Results may be stale and cannot guarantee reservation availability.
-The adapter will define bounded fuzziness and relevance scoring in T26; callers
+Both repository methods return `ListingSearchResult`, preserving available matches
+and whether query execution was incomplete. The use case preserves adapter order,
+logs a WARN for incomplete execution and discards the indicator before returning
+to the controller. It returns an empty match list when none were returned and
+propagates search failures without database reads, transactions or writes.
+Both HTTP endpoints expose only the matching projections as arrays. Results may be stale and cannot guarantee reservation availability.
+The T26 adapter defines bounded fuzziness and relevance scoring; callers
 cannot supply tuning settings. Separate HTTP endpoints select the command type
 and validate their respective limits.
 
@@ -635,7 +677,7 @@ characters, strips surrounding whitespace, and accepts a limit from 1 through 10
 (default 20). Current use-case tests verify delegation,
 preservation of ranked projections, empty results and failure propagation against
 the port. Matching, availability filtering and relevance scoring are adapter
-responsibilities to be verified against Elasticsearch in T26.
+responsibilities verified against real Elasticsearch by `elasticsearchTest`.
 
 `UpdateListing.execute(Command)` locks through `ListingRepository.findByForUpdate(id)`
 inside one transaction and verifies seller ownership. A status switch delegates

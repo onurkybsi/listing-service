@@ -2,9 +2,9 @@ package com.onurkayabasi.listingservice.port;
 
 import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
+import com.onurkayabasi.listingservice.dto.ListingSearchResult;
 import com.onurkayabasi.listingservice.exception.PermanentException;
 import com.onurkayabasi.listingservice.exception.RetryableException;
-import java.util.List;
 
 /** Queries and writes an eventually consistent listing index. */
 public interface ListingSearchRepository {
@@ -18,19 +18,21 @@ public interface ListingSearchRepository {
   IndexingResult apply(ListingSearchProjection listing, long version);
 
   /**
-   * Returns up to {@code limit} indexed {@code AVAILABLE} listings matching title prefixes.
+   * Returns up to {@code limit} indexed {@code AVAILABLE} listings matching title prefixes, with an
+   * incomplete indicator for shard failures or query timeouts.
    *
    * @param query validated, stripped, nonblank query of at most 200 characters
    * @param limit validated result limit from 1 through 10
    */
-  List<ListingSearchProjection> autocompleteSearch(String query, int limit);
+  ListingSearchResult autocompleteSearch(String query, int limit);
 
   /**
    * Returns up to {@code limit} indexed {@code AVAILABLE} title/description matches in descending
-   * relevance order. The adapter defines bounded typo tolerance and scoring.
+   * relevance order, with an incomplete indicator for shard failures or query timeouts. The adapter
+   * defines bounded typo tolerance and scoring.
    *
    * @param query validated, stripped, nonblank query of at most 200 characters
    * @param limit validated result limit from 1 through 100
    */
-  List<ListingSearchProjection> fuzzySearch(String query, int limit);
+  ListingSearchResult fuzzySearch(String query, int limit);
 }

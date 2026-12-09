@@ -22,11 +22,13 @@ sequenceDiagram
     API->>API: SearchListings.execute with Type.FUZZY
     API->>ES: Via ListingSearchRepository.fuzzySearch: titles and descriptions, bounded fuzziness, AVAILABLE filter
     ES-->>API: Ranked listing projections
-    API-->>UI: Search results
+    API-->>UI: Array of matching listing projections
   end
 
-  Note over API,ES: T12/T13 share SearchListings; T17 validates HTTP; T25 initializes persistent listings-v1; application adapter remains T26
-  Note over API,ES: T25 title.autocomplete uses search_as_you_type; title and description use standard text analysis; status is a keyword
+  Note over API,ES: T12/T13 share SearchListings; T17 validates HTTP; T25 initializes persistent listings-v1; T26 adapter uses Elastic Java client with bounded transport timeouts
+  Note over API,ES: T26 autocomplete uses bool_prefix and title subfields without fuzziness; fuzzy uses title^3/description with AUTO:3,6 and 25 expansions
+  Note over API,ES: Partial matches are accepted on query timeout or shard failures; repository reports incomplete; SearchListings logs WARN with search type and match count
+  Note over API,ES: SearchListings discards the incomplete indicator; controllers receive only matches and return projection arrays
   Note over API,ES: Healthy-system search freshness target is within 2 seconds
   Note over API,ES: Search results may be stale and do not guarantee availability
 

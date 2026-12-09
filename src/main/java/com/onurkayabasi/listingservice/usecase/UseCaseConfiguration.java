@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Wires package-local use-case constructors to repository ports, the transaction adapter and the
- * configured application clock; the search implementation remains a later adapter task.
+ * configured application clock.
  */
 @Configuration(proxyBeanMethods = false)
 final class UseCaseConfiguration {

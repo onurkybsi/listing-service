@@ -23,6 +23,8 @@ repositories {
 
 dependencies {
   implementation(platform(libs.spring.boot.bom))
+  implementation(libs.elasticsearch.java)
+  implementation(libs.elasticsearch.rest5)
   implementation(libs.spring.boot.starter.flyway)
   implementation(libs.spring.boot.starter.jooq)
   implementation(libs.spring.boot.starter.validation)
@@ -62,8 +64,17 @@ tasks.register<Test>("databaseTest") {
   shouldRunAfter(tasks.test)
 }
 
+tasks.register<Test>("elasticsearchTest") {
+  description = "Verifies Elasticsearch adapters using an isolated index and server."
+  group = "verification"
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  useJUnitPlatform { includeTags("elasticsearch") }
+  shouldRunAfter(tasks.test)
+}
+
 tasks.test {
-  useJUnitPlatform { excludeTags("database") }
+  useJUnitPlatform { excludeTags("database", "elasticsearch") }
 }
 
 spotless {

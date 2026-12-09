@@ -54,11 +54,11 @@ sequenceDiagram
   CDC->>K: T24 EventRouter publishes full JSON to event_type topic, keyed by aggregate_id (listing ID)
   Note over DB,K: Persistent listing_outbox slot and Kafka offsets enable restart recovery; delivery is at least once
   Note over CDC,K: Compatible changes stay in the topic: breaking changes use a new topic
-  Note over K,ES: T25 initializes persistent listings-v1 mapping; consumer T27 and search adapter T26 remain planned
+  Note over K,ES: T25 initializes persistent listings-v1 mapping; T26 search adapter implemented; consumer T27 remains planned
   K->>Consumer: Deliver event
   Consumer->>Index: Execute with validated event
   Index->>ES: Via ListingSearchRepository.apply: full document using listing ID and version
-  Note over Index,ES: Atomic replacement only by a strictly newer version, retaining unavailable states
+  Note over Index,ES: T26 Elastic Java client uses external versioning; retains unavailable documents; only version_conflict_engine_exception means duplicate/older
   ES-->>Index: Applied or verified DuplicateOrOlder
   Index-->>Consumer: Applied or DuplicateOrOlder
   Note over Consumer,Index: T27 error handler retries temporary failures or invokes RecordFailedEvent for permanent failures

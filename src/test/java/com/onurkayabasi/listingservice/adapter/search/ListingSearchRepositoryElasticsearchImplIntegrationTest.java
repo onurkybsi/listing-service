@@ -5,72 +5,31 @@ import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import co.elastic.clients.transport.rest5_client.Rest5ClientTransport;
 import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.dto.IndexingResult;
 import com.onurkayabasi.listingservice.exception.PermanentException;
-import java.io.StringReader;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import com.onurkayabasi.listingservice.support.ElasticsearchTestSupport;
+import com.onurkayabasi.listingservice.support.WithElasticsearch;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 
-@Tag("elasticsearch")
+@WithElasticsearch
+@Import(ListingSearchRepositoryElasticsearchImpl.class)
 final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
-  // Closed by stop() in @AfterAll.
-  @SuppressWarnings("resource")
-  private static final GenericContainer<?> ELASTICSEARCH =
-      new GenericContainer<>("docker.elastic.co/elasticsearch/elasticsearch:9.6.0")
-          .withEnv("discovery.type", "single-node")
-          .withEnv("xpack.security.enabled", "false")
-          .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
-          .withExposedPorts(9200)
-          .waitingFor(Wait.forHttp("/"));
-
-  private static ElasticsearchClient client;
-  private static Rest5ClientTransport transport;
-
-  private ListingSearchRepositoryElasticsearchImpl underTest;
-
-  @BeforeAll
-  static void start() throws Exception {
-    ELASTICSEARCH.start();
-    transport =
-        ElasticsearchConfiguration.elasticsearchTransport(
-            "http://" + ELASTICSEARCH.getHost() + ":" + ELASTICSEARCH.getMappedPort(9200));
-    client = ElasticsearchConfiguration.elasticsearchClient(transport);
-  }
-
-  @AfterAll
-  static void stop() throws Exception {
-    if (transport != null) {
-      transport.close();
-    }
-    ELASTICSEARCH.stop();
-  }
+  @Autowired private ElasticsearchTestSupport elasticsearch;
+  @Autowired private ListingSearchRepositoryElasticsearchImpl underTest;
 
   @BeforeEach
   void setUp() throws Exception {
-    if (client.indices().exists(request -> request.index("listings-v1")).value()) {
-      client.indices().delete(request -> request.index("listings-v1"));
-    }
-    var mapping = Files.readString(Path.of("infrastructure/elasticsearch/listings.json"));
-    client
-        .indices()
-        .create(request -> request.index("listings-v1").withJson(new StringReader(mapping)));
-    underTest = new ListingSearchRepositoryElasticsearchImpl(client);
+    elasticsearch.resetIndex();
   }
 
   @Nested
-  class Apply {
+  final class Apply {
     @Test
     void should_ApplyNewerVersion() throws Exception {
       // given
@@ -83,7 +42,7 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
 
       // then
       assertThat(actual).isEqualTo(new IndexingResult.Applied());
-      refreshIndex();
+      elasticsearch.refreshIndex();
       assertThat(underTest.autocompleteSearch("mount", 10).listings()).containsExactly(updated);
     }
 
@@ -100,11 +59,11 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
       // then
       assertThat(old).isEqualTo(new IndexingResult.DuplicateOrOlder());
       assertThat(duplicate).isEqualTo(new IndexingResult.DuplicateOrOlder());
-      refreshIndex();
+      elasticsearch.refreshIndex();
       assertThat(underTest.autocompleteSearch("bike", 10).listings()).isEmpty();
       assertThat(underTest.fuzzySearch("bike", 20).listings()).isEmpty();
       assertThat(underTest.apply(original, 3)).isEqualTo(new IndexingResult.Applied());
-      refreshIndex();
+      elasticsearch.refreshIndex();
       assertThat(underTest.autocompleteSearch("bike", 10).listings()).containsExactly(original);
     }
 
@@ -122,7 +81,7 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
   }
 
   @Nested
-  class AutocompleteSearch {
+  final class AutocompleteSearch {
     @Test
     void should_ReturnBoundedAvailableTitlePrefixes_When_QueryMatches() throws Exception {
       // given
@@ -139,7 +98,7 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
       underTest.apply(first, 1);
       underTest.apply(second, 1);
       underTest.apply(projection(first, first.title(), ListingStatus.SOLD), 2);
-      refreshIndex();
+      elasticsearch.refreshIndex();
 
       // when
       var actual = underTest.autocompleteSearch("mount", 1);
@@ -153,7 +112,7 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
   }
 
   @Nested
-  class FuzzySearch {
+  final class FuzzySearch {
     @Test
     void should_RankTitleMatchFirstWithinLimit() throws Exception {
       // given
@@ -172,7 +131,7 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
               ListingStatus.AVAILABLE);
       underTest.apply(titleMatch, 1);
       underTest.apply(descriptionMatch, 1);
-      refreshIndex();
+      elasticsearch.refreshIndex();
 
       // when
       var unlimited = underTest.fuzzySearch("mountan", 20);
@@ -203,7 +162,7 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
               ListingStatus.AVAILABLE);
       underTest.apply(titleMatch, 1);
       underTest.apply(descriptionMatch, 1);
-      refreshIndex();
+      elasticsearch.refreshIndex();
 
       // when
       var actual = underTest.fuzzySearch("mountan", 20);
@@ -212,11 +171,6 @@ final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
       assertThat(actual.incomplete()).isFalse();
       assertThat(actual.listings()).containsExactly(descriptionMatch);
     }
-  }
-
-  // A refresh makes recent operations performed on one or more indices available for search.
-  private static void refreshIndex() throws Exception {
-    client.indices().refresh(request -> request.index("listings-v1"));
   }
 
   private static ListingSearchProjection projection(

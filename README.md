@@ -271,6 +271,35 @@ versioned updates with duplicate/out-of-order delivery against an isolated
 Elasticsearch 9.6.0 container. `./gradlew test` covers failure classification,
 partial-result handling and use-case warning logs. The Kafka listener connects delivery to this indexing adapter.
 
+`@WithElasticsearch` in the test `support` package provides `@SpringJUnitConfig`,
+`classpath:application.properties` and the `elasticsearch` tag. It starts an isolated
+single-node Elasticsearch `9.6.0` container with security disabled and a 512 MB heap,
+publishes its mapped address through `elasticsearch.url`, and imports the production
+`ElasticsearchConfiguration` for client and transport wiring. Spring owns the
+container and transport lifecycle; compatible tests can reuse the cached context.
+
+The annotation also registers injectable `ElasticsearchTestSupport` and initializes
+`listings-v1` using `infrastructure/elasticsearch/listings.json` on context startup.
+The support bean exposes `client()` for direct API access, `resetIndex()` to recreate
+the listing index with its production mapping, and `refreshIndex()` to make writes
+searchable. Reset is explicit between tests; it does not drain in-flight Kafka or
+CDC events. The repository test imports only its adapter and resets the index in
+`@BeforeEach`:
+
+```java
+@WithElasticsearch
+@Import(ListingSearchRepositoryElasticsearchImpl.class)
+final class ListingSearchRepositoryElasticsearchImplIntegrationTest {
+  @Autowired private ElasticsearchTestSupport elasticsearch;
+  @Autowired private ListingSearchRepositoryElasticsearchImpl underTest;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    elasticsearch.resetIndex();
+  }
+}
+```
+
 ## Database migrations
 
 [V1__initial.sql](src/main/resources/db/migration/V1__initial.sql) is the schema

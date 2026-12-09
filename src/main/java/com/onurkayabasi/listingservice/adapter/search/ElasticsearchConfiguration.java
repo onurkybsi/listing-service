@@ -12,7 +12,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
-final class ElasticsearchConfiguration { // NOSONAR
+public final class ElasticsearchConfiguration {
+  ElasticsearchConfiguration() {}
+
   @Bean(destroyMethod = "close")
   static Rest5ClientTransport elasticsearchTransport(
       @Value("${elasticsearch.url:http://localhost:${ELASTICSEARCH_PORT:9200}}") String url)

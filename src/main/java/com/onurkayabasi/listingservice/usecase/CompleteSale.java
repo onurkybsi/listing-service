@@ -39,7 +39,7 @@ public final class CompleteSale {
     this.transactionalExecutor = transactionalExecutor;
   }
 
-  /** Completes a payment-confirmed hold; expiry cleanup commits before an expiry conflict. */
+  /** Expiry cleanup commits before an expiry conflict is raised. */
   public Result execute(Command command) {
     @Nullable Result result =
         transactionalExecutor.execute(() -> {
@@ -88,7 +88,6 @@ public final class CompleteSale {
     return reservation;
   }
 
-  /** Reservation and listing references supplied by the assumed completion trigger. */
   public record Command(UUID reservationId, UUID listingId) {}
 
   public record Result(Reservation reservation) {}

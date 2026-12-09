@@ -12,7 +12,6 @@ import java.time.Clock;
 import java.util.Currency;
 import java.util.UUID;
 
-/** Creates an available listing and its initial outbox event atomically. */
 public final class CreateListing {
   private final Clock clock;
   private final ListingRepository listingRepository;
@@ -30,7 +29,6 @@ public final class CreateListing {
     this.transactionalExecutor = transactionalExecutor;
   }
 
-  /** Inserts listing and initial event atomically using one application-clock timestamp. */
   public Result execute(Command command) {
     return transactionalExecutor.execute(() -> {
       var now = clock.instant();
@@ -52,14 +50,9 @@ public final class CreateListing {
     });
   }
 
-  /**
-   * Validated listing input; price is expressed in the currency's minor unit.
-   *
-   * @param sellerId seller identity supplied by the entrypoint
-   */
+  /** Price is in the currency's minor unit. */
   public record Command(
       UUID sellerId, String title, String description, long price, Currency currency) {}
 
-  /** Committed listing snapshot, including its generated identity and initial revision. */
   public record Result(Listing listing) {}
 }

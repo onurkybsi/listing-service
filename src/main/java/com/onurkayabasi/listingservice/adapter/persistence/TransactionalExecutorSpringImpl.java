@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Runs synchronous application work on the same Spring-managed connection as jOOQ repositories. */
+/** Shares the Spring-managed connection with jOOQ repositories. */
 @Component
 final class TransactionalExecutorSpringImpl implements TransactionalExecutor {
   private final TransactionTemplate transactions;
@@ -20,11 +20,7 @@ final class TransactionalExecutorSpringImpl implements TransactionalExecutor {
     transactions.setIsolationLevel(ISOLATION_READ_COMMITTED);
   }
 
-  /**
-   * Commits before returning, including null results, and rolls back runtime exceptions and errors.
-   * Rejects enclosing transactions so that a successful return always represents a completed
-   * commit.
-   */
+  /** Rejects enclosing transactions so a successful return guarantees a completed commit. */
   @Override
   public <T extends @Nullable Object> T execute(Supplier<T> work) {
     if (isActualTransactionActive()) {

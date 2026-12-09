@@ -5,12 +5,10 @@ import java.util.Currency;
 import java.util.UUID;
 
 /**
- * Immutable listing snapshot. Input is validated at application entrypoints. Status transitions
- * return a new revision without changing the original snapshot.
+ * Status transitions increment the version and update updatedAt.
  *
  * @param version listing revision used to order changes
- * @param price amount in the minor unit of {@code currency}, for example cents for EUR or yen for
- *     JPY
+ * @param price amount in the minor unit of {@code currency}
  */
 public record Listing(
     UUID id,
@@ -23,17 +21,17 @@ public record Listing(
     Currency currency,
     ListingStatus status,
     Instant updatedAt) {
-  /** Returns the next revision as RESERVED; only AVAILABLE listings can be reserved. */
+  /** Requires AVAILABLE status. */
   public Listing reserve(Instant now) {
     return transition(ListingStatus.AVAILABLE, ListingStatus.RESERVED, now);
   }
 
-  /** Returns the next revision as AVAILABLE; only RESERVED listings can be released. */
+  /** Requires RESERVED status. */
   public Listing release(Instant now) {
     return transition(ListingStatus.RESERVED, ListingStatus.AVAILABLE, now);
   }
 
-  /** Returns the next revision as SOLD; only RESERVED listings can be sold. */
+  /** Requires RESERVED status. */
   public Listing sell(Instant now) {
     return transition(ListingStatus.RESERVED, ListingStatus.SOLD, now);
   }

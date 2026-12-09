@@ -3,11 +3,7 @@ package com.onurkayabasi.listingservice.dto;
 import java.time.Instant;
 import java.util.UUID;
 
-/**
- * Outbox metadata and the complete event to serialize.
- *
- * @param payload complete event written to the outbox's JSON payload
- */
+/** The payload is the complete event, not just its domain data. */
 public record OutboxEntry<T>(
     UUID id,
     Instant createdAt,

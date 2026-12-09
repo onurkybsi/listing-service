@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
 
-/** Shared listing and reservation snapshots using a fixed fixture time. */
 public final class Fixtures {
   public static final Instant NOW = Instant.parse("2026-12-08T12:00:00.123456Z");
 

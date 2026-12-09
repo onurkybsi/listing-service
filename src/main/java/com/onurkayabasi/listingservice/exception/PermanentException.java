@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.exception;
 
-/** Failure requiring correction before retrying; base class for permanent application failures. */
+/** Requires correction before retrying. */
 public class PermanentException extends RuntimeException {
   public PermanentException(String message) {
     super(message);

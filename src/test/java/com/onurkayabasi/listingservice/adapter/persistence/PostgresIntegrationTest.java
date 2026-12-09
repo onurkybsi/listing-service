@@ -21,10 +21,6 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/**
- * Shared database lifecycle and locking helpers for the adapter-specific integration test
- * subclasses.
- */
 @SpringJUnitConfig(PostgresIntegrationTest.DatabaseConfiguration.class)
 @TestPropertySource("classpath:application.properties")
 @Tag("database")

@@ -17,7 +17,6 @@ import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 import org.springframework.util.backoff.FixedBackOff;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Shares retry and failure recovery across listeners while configuring each event type locally. */
 @Configuration(proxyBeanMethods = false)
 @SuppressWarnings("java:S7178")
 final class KafkaConfiguration { // NOSONAR

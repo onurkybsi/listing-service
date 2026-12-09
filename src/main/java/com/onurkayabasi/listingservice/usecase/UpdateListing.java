@@ -97,7 +97,6 @@ public final class UpdateListing {
     throw new ConflictException("Listing is not available: " + listing.id());
   }
 
-  /** Seller identity is supplied by the entrypoint; editable fields are entrypoint-validated. */
   public record Command(
       UUID id, UUID sellerId, String title, String description, long price, Currency currency) {}
 

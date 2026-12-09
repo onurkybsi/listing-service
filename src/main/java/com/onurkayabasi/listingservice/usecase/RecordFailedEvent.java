@@ -15,6 +15,5 @@ public final class RecordFailedEvent<T> {
         new FailedEvent<>(command.event(), command.originalTopic(), command.failure().toString()));
   }
 
-  /** Original event and topic, with the throwable used only to produce diagnostic text. */
   public record Command<T>(T event, String originalTopic, Throwable failure) {}
 }

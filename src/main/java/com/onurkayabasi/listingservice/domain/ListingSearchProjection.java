@@ -4,10 +4,9 @@ import java.util.Currency;
 import java.util.UUID;
 
 /**
- * Complete search data, including unavailable states so old availability can be replaced.
+ * Includes unavailable states to replace stale availability.
  *
- * @param price amount in the minor unit of {@code currency}, for example cents for EUR or yen for
- *     JPY
+ * @param price amount in the minor unit of {@code currency}
  */
 public record ListingSearchProjection(
     UUID id,
@@ -16,11 +15,6 @@ public record ListingSearchProjection(
     long price,
     Currency currency,
     ListingStatus status) {
-  /**
-   * Copies search data from a listing without changing its price or currency.
-   *
-   * @return full search projection retaining the listing's identity and availability
-   */
   public static ListingSearchProjection from(Listing listing) {
     return new ListingSearchProjection(
         listing.id(),

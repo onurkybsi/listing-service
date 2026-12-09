@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Reservation creation and buyer cancellation; payment completion has no HTTP endpoint. */
 @RestController
 @RequestMapping("/listings/{listingId}/reservations")
 final class ReservationController {

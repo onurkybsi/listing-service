@@ -25,7 +25,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** PostgreSQL integration checks for {@link ReservationRepositoryJooqImpl}. */
 final class ReservationRepositoryJooqImplIntegrationTest extends PostgresIntegrationTest {
   @Autowired private ListingRepository listingRepository;
   @Autowired private ReservationRepositoryJooqImpl underTest;

@@ -11,7 +11,6 @@ import java.util.UUID;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 
-/** Persists authoritative listing snapshots and uses the caller's transaction for locking reads. */
 @Component
 final class ListingRepositoryJooqImpl implements ListingRepository {
   private final DSLContext dsl;

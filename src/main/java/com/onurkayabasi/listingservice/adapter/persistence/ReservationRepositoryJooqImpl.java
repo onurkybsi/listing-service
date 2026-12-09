@@ -18,9 +18,6 @@ import java.util.UUID;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 
-/**
- * Claims reserved listings and their active expired holds together, locking both rows until commit.
- */
 @Component
 final class ReservationRepositoryJooqImpl implements ReservationRepository {
   private final DSLContext dsl;

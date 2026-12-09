@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Separate search endpoints; non-final to support Spring's method-validation proxy. */
+/** Non-final to support Spring's method-validation proxy. */
 @RestController
 @RequestMapping("/listings")
 @Validated

@@ -4,10 +4,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Immutable reservation snapshot in database column order with entrypoint-validated input.
- * Transitions change only status and updatedAt in a new snapshot.
+ * Transitions change only status and updatedAt.
  *
- * @param expiresAt expiry boundary, at or after which the hold is no longer valid
+ * @param expiresAt inclusive expiry boundary
  */
 public record Reservation(
     UUID id,
@@ -18,12 +17,12 @@ public record Reservation(
     Instant reservedAt,
     Instant expiresAt,
     ReservationStatus status) {
-  /** Checks inclusive expiry regardless of status; callers supply post-lock time. */
+  /** Checks inclusive expiry regardless of status. Supply post-lock time. */
   public boolean hasExpiredAt(Instant now) {
     return !now.isBefore(expiresAt);
   }
 
-  /** Cancels an ACTIVE hold at {@code now}; the caller checks authorization and expiry. */
+  /** Requires ACTIVE status. The caller checks authorization and expiry. */
   public Reservation cancel(Instant now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot cancel reservation with status " + status);
@@ -32,7 +31,7 @@ public record Reservation(
         id, createdAt, now, listingId, buyerId, reservedAt, expiresAt, ReservationStatus.CANCELLED);
   }
 
-  /** Completes an ACTIVE hold at {@code now}; the caller checks payment confirmation and expiry. */
+  /** Requires ACTIVE status. The caller checks payment confirmation and expiry. */
   public Reservation complete(Instant now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot complete reservation with status " + status);
@@ -41,7 +40,7 @@ public record Reservation(
         id, createdAt, now, listingId, buyerId, reservedAt, expiresAt, ReservationStatus.COMPLETED);
   }
 
-  /** Expires an ACTIVE hold at {@code now}; the caller verifies the expiry boundary. */
+  /** Requires ACTIVE status. The caller checks expiry. */
   public Reservation expire(Instant now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot expire reservation with status " + status);

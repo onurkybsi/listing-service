@@ -6,10 +6,9 @@ import java.util.Currency;
 import java.util.UUID;
 
 /**
- * Listing-change event with a dedicated snapshot payload. Contract versions are identified by
- * topic; the payload's version is the listing revision.
+ * The topic identifies the contract version. The payload version is the listing revision.
  *
- * @param id unique event identity, distinct from the listing identity in the payload
+ * @param id event ID, distinct from the listing ID
  */
 public record ListingChangedEvent(UUID id, Instant occurredAt, Payload payload) {
   public OutboxEntry<ListingChangedEvent> toOutboxEntry() {
@@ -17,11 +16,7 @@ public record ListingChangedEvent(UUID id, Instant occurredAt, Payload payload) 
         id, occurredAt, payload.id(), Listing.class.getSimpleName(), "listing-changed.v1", this);
   }
 
-  /**
-   * Copies the listing into an event payload without changing its price or currency.
-   *
-   * @return event whose occurrence time is the listing's {@link Listing#updatedAt()}
-   */
+  /** Uses the listing's {@link Listing#updatedAt()} as the occurrence time. */
   public static ListingChangedEvent from(UUID id, Listing listing) {
     return new ListingChangedEvent(
         id,
@@ -37,11 +32,10 @@ public record ListingChangedEvent(UUID id, Instant occurredAt, Payload payload) 
   }
 
   /**
-   * Shared listing snapshot whose fields evolve independently of the domain and search models.
+   * Event schema independent of the domain and search models.
    *
-   * @param version listing revision used to prevent stale indexing updates
-   * @param price amount in the minor unit of {@code currency}, for example cents for EUR or yen for
-   *     JPY
+   * @param version listing revision used to reject stale updates
+   * @param price amount in the minor unit of {@code currency}
    */
   public record Payload(
       UUID id,

@@ -10,7 +10,7 @@ import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
 import java.time.Instant;
 
-/** Shared expiry writes; the caller owns the transaction and holds the listing lock. */
+/** Requires the caller's transaction and listing lock. */
 final class ReservationExpiration {
   private final ListingRepository listingRepository;
   private final OutboxRepository outboxRepository;
@@ -25,7 +25,6 @@ final class ReservationExpiration {
     this.reservationRepository = reservationRepository;
   }
 
-  /** Returns true after expiry writes, or false when the hold is still valid. */
   boolean expireIfNecessary(Listing listing, Reservation reservation, Instant now) {
     if (!reservation.hasExpiredAt(now)) {
       return false;

@@ -6,9 +6,6 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Retrieves autocomplete or fuzzy matches, logging incomplete execution before returning matches.
- */
 public final class SearchListings {
   private static final Logger LOGGER = LoggerFactory.getLogger(SearchListings.class);
 
@@ -34,10 +31,10 @@ public final class SearchListings {
     return new Result(result.listings());
   }
 
-  /** Validated, stripped query; limit is 1–10 for autocomplete or 1–100 for fuzzy search. */
+  /** Requires a stripped query and a limit of 1–10 for autocomplete or 1–100 for fuzzy search. */
   public record Command(String query, int limit, Type type) {}
 
-  /** Matching snapshots in adapter order, including available matches from partial responses. */
+  /** May include partial results after timeouts or shard failures. */
   public record Result(List<ListingSearchProjection> listings) {}
 
   public enum Type {

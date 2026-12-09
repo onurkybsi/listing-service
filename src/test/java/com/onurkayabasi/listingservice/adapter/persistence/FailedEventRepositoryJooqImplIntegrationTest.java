@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.json.JsonMapper;
 
-/** PostgreSQL integration checks for {@link FailedEventRepositoryJooqImpl}. */
 final class FailedEventRepositoryJooqImplIntegrationTest extends PostgresIntegrationTest {
   @Autowired private JsonMapper jsonMapper;
   @Autowired private FailedEventRepositoryJooqImpl underTest;

@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.exception;
 
-/** Temporary failure safe to retry; base class for retryable application failures. */
+/** Temporary failure safe to retry. */
 public class RetryableException extends RuntimeException {
   public RetryableException(String message) {
     super(message);

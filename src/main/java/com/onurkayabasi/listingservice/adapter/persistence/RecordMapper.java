@@ -8,7 +8,6 @@ import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import java.util.Currency;
 
-/** Keeps generated SQL records inside the persistence boundary. */
 final class RecordMapper {
   private RecordMapper() {}
 

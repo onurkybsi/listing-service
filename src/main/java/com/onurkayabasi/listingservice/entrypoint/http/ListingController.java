@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Listing HTTP boundary; supplied header identities are trusted without authentication. */
+/** Header identities are trusted without authentication. */
 @RestController
 @RequestMapping("/listings")
 final class ListingController {
@@ -75,7 +75,7 @@ final class ListingController {
         .listing();
   }
 
-  /** Editable listing fields; prices use the currency's minor unit. */
+  /** Prices use the currency's minor unit. */
   record Request(
       @NotBlank @Size(max = 200) String title,
       @NotBlank @Size(max = 10000) String description,

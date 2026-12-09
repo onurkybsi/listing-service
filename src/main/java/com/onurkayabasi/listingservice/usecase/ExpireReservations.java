@@ -35,7 +35,6 @@ public final class ExpireReservations {
     });
   }
 
-  /** The entrypoint supplies a validated positive batch limit. */
   public record Command(int limit) {}
 
   public record Result(int processed) {}

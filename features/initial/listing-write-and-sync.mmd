@@ -19,8 +19,8 @@ sequenceDiagram
     Note over API,DB: Release an expired reservation before editing
   end
 
-  API->>DB: Save listing with new version
-  API->>DB: Insert listing-changed outbox event
+  API->>DB: Persist the new version
+  API->>DB: Insert outbox entry
   API->>DB: Commit
   Note over API,DB: Listing and outbox changes commit together
   API-->>Seller: Success with listing ID and version

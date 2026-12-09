@@ -3,7 +3,8 @@ package com.onurkayabasi.listingservice.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -15,13 +16,18 @@ final class ReservationTest {
   private static final UUID BUYER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final UUID ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID LISTING_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
-  private static final Instant RESERVED_AT = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime RESERVED_AT = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Nested
   final class HasExpiredAt {
     @ParameterizedTest
-    @CsvSource({"-1, false", "0, true", "1, true"})
-    void should_CompareExpiryInclusively_When_TimeReachesBoundary(long nanos, boolean expired) {
+    @CsvSource({
+      "-1, Z, false", "0, Z, true", "1, Z, true",
+      "-1, +03:00, false", "0, +03:00, true", "1, +03:00, true",
+      "-1, -05:00, false", "0, -05:00, true", "1, -05:00, true"
+    })
+    void should_CompareExpiryInclusively_When_TimeReachesBoundary(
+        long nanos, String offset, boolean expired) {
       // given
       var expiresAt = RESERVED_AT.plusSeconds(900);
       var reservation =
@@ -36,7 +42,9 @@ final class ReservationTest {
               ReservationStatus.ACTIVE);
 
       // when
-      var actual = reservation.hasExpiredAt(expiresAt.plusNanos(nanos));
+      var actual =
+          reservation.hasExpiredAt(
+              expiresAt.plusNanos(nanos).withOffsetSameInstant(ZoneOffset.of(offset)));
 
       // then
       var expected = expired;

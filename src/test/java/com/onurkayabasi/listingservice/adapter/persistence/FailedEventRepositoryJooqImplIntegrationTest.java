@@ -33,7 +33,7 @@ final class FailedEventRepositoryJooqImplIntegrationTest extends PostgresIntegra
     // then
     var actual = dsl.selectFrom(FAILED_EVENTS).fetchSingle();
     assertThat(actual.getId()).isNotNull();
-    assertThat(actual.getCreatedAt().toInstant()).isEqualTo(NOW);
+    assertThat(actual.getCreatedAt()).isEqualTo(NOW);
     assertThat(actual.getEventType()).isEqualTo(failure.originalTopic());
     assertThat(actual.getError()).isEqualTo(failure.error());
     assertThat(jsonMapper.readTree(actual.getPayload().data()))

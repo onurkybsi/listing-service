@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
+import static java.time.ZoneOffset.UTC;
 import static java.util.UUID.randomUUID;
 
 import com.onurkayabasi.listingservice.TransactionalExecutor;
@@ -46,7 +47,7 @@ public final class CancelReservation {
         transactionalExecutor.execute(() -> {
           var listing = lockReservedListing(command);
           var reservation = findReservation(command, listing);
-          var now = clock.instant();
+          var now = clock.instant().atOffset(UTC);
           if (reservationExpiration.expireIfNecessary(listing, reservation, now)) {
             return null;
           }

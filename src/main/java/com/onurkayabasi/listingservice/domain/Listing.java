@@ -1,55 +1,54 @@
 package com.onurkayabasi.listingservice.domain;
 
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 
 /**
- * Status transitions increment the version and update updatedAt.
+ * Immutable snapshot of a seller's listing.
  *
- * @param version listing revision used to order changes
  * @param price amount in the minor unit of {@code currency}
  */
 public record Listing(
     UUID id,
+    OffsetDateTime createdAt,
+    OffsetDateTime updatedAt,
     UUID sellerId,
-    Instant createdAt,
-    long version,
     String title,
     String description,
     long price,
     Currency currency,
     ListingStatus status,
-    Instant updatedAt) {
+    long version) {
   /** Requires AVAILABLE status. */
-  public Listing reserve(Instant now) {
+  public Listing reserve(OffsetDateTime now) {
     return transition(ListingStatus.AVAILABLE, ListingStatus.RESERVED, now);
   }
 
   /** Requires RESERVED status. */
-  public Listing release(Instant now) {
+  public Listing release(OffsetDateTime now) {
     return transition(ListingStatus.RESERVED, ListingStatus.AVAILABLE, now);
   }
 
   /** Requires RESERVED status. */
-  public Listing sell(Instant now) {
+  public Listing sell(OffsetDateTime now) {
     return transition(ListingStatus.RESERVED, ListingStatus.SOLD, now);
   }
 
-  private Listing transition(ListingStatus expected, ListingStatus target, Instant now) {
+  private Listing transition(ListingStatus expected, ListingStatus target, OffsetDateTime now) {
     if (status != expected) {
       throw new IllegalStateException("Cannot transition listing from " + status + " to " + target);
     }
     return new Listing(
         id,
-        sellerId,
         createdAt,
-        Math.incrementExact(version),
+        now,
+        sellerId,
         title,
         description,
         price,
         currency,
         target,
-        now);
+        Math.incrementExact(version));
   }
 }

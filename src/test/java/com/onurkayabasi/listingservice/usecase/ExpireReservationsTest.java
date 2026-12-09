@@ -24,7 +24,7 @@ import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
 import java.time.Clock;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
@@ -47,7 +47,7 @@ final class ExpireReservationsTest {
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000004");
   private static final UUID THIRD_LISTING_ID =
       UUID.fromString("00000000-0000-0000-0000-000000000005");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Mock private Clock clock;
   @InjectMocks private ExpireReservations expireReservations;
@@ -70,7 +70,7 @@ final class ExpireReservationsTest {
     var command = new ExpireReservations.Command(25);
     var now = TIMESTAMP.plusNanos(nanosAfterExpiry);
     var expiringReservation = expiringReservation(LISTING_ID, TIMESTAMP);
-    when(clock.instant()).thenReturn(TIMESTAMP, now);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant(), now.toInstant());
     stubExpiringReservations(List.of(expiringReservation));
 
     // when
@@ -117,7 +117,7 @@ final class ExpireReservationsTest {
   void should_ReturnZeroProcessed_When_NoExpiringReservationsAreReturned() {
     // given
     var command = new ExpireReservations.Command(25);
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
     stubExpiringReservations(List.of());
 
     // when
@@ -138,7 +138,7 @@ final class ExpireReservationsTest {
     // given
     var command = new ExpireReservations.Command(25);
     var failure = new IllegalStateException("Expiring reservations could not be loaded");
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
     when(reservationRepository.findExpiredForUpdateSkipLocked(any(), anyInt())).thenThrow(failure);
 
     // when
@@ -159,7 +159,7 @@ final class ExpireReservationsTest {
     // given
     var command = new ExpireReservations.Command(25);
     var failure = new IllegalStateException("Outbox unavailable");
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
     stubExpiringReservations(
         List.of(
             expiringReservation(LISTING_ID, TIMESTAMP),
@@ -189,19 +189,19 @@ final class ExpireReservationsTest {
         .thenReturn(expiringReservations);
   }
 
-  private static ExpiringReservation expiringReservation(UUID listingId, Instant expiresAt) {
+  private static ExpiringReservation expiringReservation(UUID listingId, OffsetDateTime expiresAt) {
     var listing =
         new Listing(
             listingId,
-            SELLER_ID,
             TIMESTAMP.minusSeconds(3600),
-            7,
+            expiresAt.minusSeconds(900),
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             ListingStatus.RESERVED,
-            expiresAt.minusSeconds(900));
+            7);
     var reservation =
         new Reservation(
             new UUID(0, listingId.getLeastSignificantBits() + 10),
@@ -215,17 +215,17 @@ final class ExpireReservationsTest {
     return new ExpiringReservation(listing, reservation);
   }
 
-  private static Listing releasedListing(UUID listingId, Instant now) {
+  private static Listing releasedListing(UUID listingId, OffsetDateTime now) {
     return new Listing(
         listingId,
-        SELLER_ID,
         TIMESTAMP.minusSeconds(3600),
-        8,
+        now,
+        SELLER_ID,
         "Bicycle",
         "Used once",
         12345,
         Currency.getInstance("EUR"),
         ListingStatus.AVAILABLE,
-        now);
+        8);
   }
 }

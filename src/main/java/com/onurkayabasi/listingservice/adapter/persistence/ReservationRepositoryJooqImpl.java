@@ -4,14 +4,13 @@ import static com.onurkayabasi.listingservice.adapter.persistence.RecordMapper.t
 import static com.onurkayabasi.listingservice.adapter.persistence.RecordMapper.toReservation;
 import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Listings.LISTINGS;
 import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Reservations.RESERVATIONS;
-import static java.time.ZoneOffset.UTC;
 
 import com.onurkayabasi.listingservice.adapter.persistence.jooq.enums.ListingStatus;
 import com.onurkayabasi.listingservice.adapter.persistence.jooq.enums.ReservationStatus;
 import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.dto.ExpiringReservation;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,12 +29,12 @@ final class ReservationRepositoryJooqImpl implements ReservationRepository {
   public void insert(Reservation reservation) {
     dsl.insertInto(RESERVATIONS)
         .set(RESERVATIONS.ID, reservation.id())
-        .set(RESERVATIONS.CREATED_AT, reservation.createdAt().atOffset(UTC))
-        .set(RESERVATIONS.UPDATED_AT, reservation.updatedAt().atOffset(UTC))
+        .set(RESERVATIONS.CREATED_AT, reservation.createdAt())
+        .set(RESERVATIONS.UPDATED_AT, reservation.updatedAt())
         .set(RESERVATIONS.LISTING_ID, reservation.listingId())
         .set(RESERVATIONS.BUYER_ID, reservation.buyerId())
-        .set(RESERVATIONS.RESERVED_AT, reservation.reservedAt().atOffset(UTC))
-        .set(RESERVATIONS.EXPIRES_AT, reservation.expiresAt().atOffset(UTC))
+        .set(RESERVATIONS.RESERVED_AT, reservation.reservedAt())
+        .set(RESERVATIONS.EXPIRES_AT, reservation.expiresAt())
         .set(RESERVATIONS.STATUS, ReservationStatus.valueOf(reservation.status().name()))
         .execute();
   }
@@ -44,7 +43,7 @@ final class ReservationRepositoryJooqImpl implements ReservationRepository {
   public void update(Reservation reservation) {
     var updated =
         dsl.update(RESERVATIONS)
-            .set(RESERVATIONS.UPDATED_AT, reservation.updatedAt().atOffset(UTC))
+            .set(RESERVATIONS.UPDATED_AT, reservation.updatedAt())
             .set(RESERVATIONS.STATUS, ReservationStatus.valueOf(reservation.status().name()))
             .where(RESERVATIONS.ID.eq(reservation.id()))
             .execute();
@@ -64,14 +63,14 @@ final class ReservationRepositoryJooqImpl implements ReservationRepository {
 
   @Override
   public List<ExpiringReservation> findExpiredForUpdateSkipLocked(
-      Instant expiresAtUpperBound, int limit) {
+      OffsetDateTime expiresAtUpperBound, int limit) {
     return dsl.select(LISTINGS.asterisk(), RESERVATIONS.asterisk())
         .from(LISTINGS)
         .join(RESERVATIONS)
         .on(RESERVATIONS.LISTING_ID.eq(LISTINGS.ID))
         .where(LISTINGS.STATUS.eq(ListingStatus.RESERVED))
         .and(RESERVATIONS.STATUS.eq(ReservationStatus.ACTIVE))
-        .and(RESERVATIONS.EXPIRES_AT.le(expiresAtUpperBound.atOffset(UTC)))
+        .and(RESERVATIONS.EXPIRES_AT.le(expiresAtUpperBound))
         .orderBy(RESERVATIONS.EXPIRES_AT, LISTINGS.ID)
         .limit(limit)
         .forUpdate()

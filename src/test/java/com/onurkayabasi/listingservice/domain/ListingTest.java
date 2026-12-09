@@ -3,7 +3,7 @@ package com.onurkayabasi.listingservice.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
@@ -14,7 +14,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 final class ListingTest {
   private static final UUID ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Nested
   final class Reserve {
@@ -31,15 +31,15 @@ final class ListingTest {
       var expected =
           new Listing(
               ID,
-              SELLER_ID,
               TIMESTAMP,
-              8,
+              now,
+              SELLER_ID,
               "Bicycle",
               "Used once",
               4_000_000_001L,
               Currency.getInstance("JPY"),
               ListingStatus.RESERVED,
-              now);
+              8);
       assertThat(actual).isEqualTo(expected);
       assertThat(listing).isEqualTo(listing(ListingStatus.AVAILABLE, 7));
     }
@@ -89,15 +89,15 @@ final class ListingTest {
       var expected =
           new Listing(
               ID,
-              SELLER_ID,
               TIMESTAMP,
-              8,
+              now,
+              SELLER_ID,
               "Bicycle",
               "Used once",
               4_000_000_001L,
               Currency.getInstance("JPY"),
               ListingStatus.AVAILABLE,
-              now);
+              8);
       assertThat(actual).isEqualTo(expected);
       assertThat(listing).isEqualTo(listing(ListingStatus.RESERVED, 7));
     }
@@ -147,15 +147,15 @@ final class ListingTest {
       var expected =
           new Listing(
               ID,
-              SELLER_ID,
               TIMESTAMP,
-              8,
+              now,
+              SELLER_ID,
               "Bicycle",
               "Used once",
               4_000_000_001L,
               Currency.getInstance("JPY"),
               ListingStatus.SOLD,
-              now);
+              8);
       assertThat(actual).isEqualTo(expected);
       assertThat(listing).isEqualTo(listing(ListingStatus.RESERVED, 7));
     }
@@ -193,14 +193,14 @@ final class ListingTest {
   private static Listing listing(ListingStatus status, long version) {
     return new Listing(
         ID,
-        SELLER_ID,
         TIMESTAMP,
-        version,
+        TIMESTAMP,
+        SELLER_ID,
         "Bicycle",
         "Used once",
         4_000_000_001L,
         Currency.getInstance("JPY"),
         status,
-        TIMESTAMP);
+        version);
   }
 }

@@ -1,7 +1,6 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
 import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Listings.LISTINGS;
-import static java.time.ZoneOffset.UTC;
 
 import com.onurkayabasi.listingservice.adapter.persistence.jooq.enums.ListingStatus;
 import com.onurkayabasi.listingservice.domain.Listing;
@@ -23,8 +22,8 @@ final class ListingRepositoryJooqImpl implements ListingRepository {
   public void insert(Listing listing) {
     dsl.insertInto(LISTINGS)
         .set(LISTINGS.ID, listing.id())
-        .set(LISTINGS.CREATED_AT, listing.createdAt().atOffset(UTC))
-        .set(LISTINGS.UPDATED_AT, listing.updatedAt().atOffset(UTC))
+        .set(LISTINGS.CREATED_AT, listing.createdAt())
+        .set(LISTINGS.UPDATED_AT, listing.updatedAt())
         .set(LISTINGS.SELLER_ID, listing.sellerId())
         .set(LISTINGS.TITLE, listing.title())
         .set(LISTINGS.DESCRIPTION, listing.description())
@@ -54,7 +53,7 @@ final class ListingRepositoryJooqImpl implements ListingRepository {
   public void update(Listing listing) {
     var updated =
         dsl.update(LISTINGS)
-            .set(LISTINGS.UPDATED_AT, listing.updatedAt().atOffset(UTC))
+            .set(LISTINGS.UPDATED_AT, listing.updatedAt())
             .set(LISTINGS.TITLE, listing.title())
             .set(LISTINGS.DESCRIPTION, listing.description())
             .set(LISTINGS.PRICE, listing.price())

@@ -1,7 +1,6 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
 import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Outbox.OUTBOX;
-import static java.time.ZoneOffset.UTC;
 import static org.jooq.JSONB.jsonb;
 
 import com.onurkayabasi.listingservice.dto.OutboxEntry;
@@ -24,7 +23,7 @@ final class OutboxRepositoryJooqImpl implements OutboxRepository {
   public <T> void insert(OutboxEntry<T> entry) {
     dsl.insertInto(OUTBOX)
         .set(OUTBOX.ID, entry.id())
-        .set(OUTBOX.CREATED_AT, entry.createdAt().atOffset(UTC))
+        .set(OUTBOX.CREATED_AT, entry.createdAt())
         .set(OUTBOX.AGGREGATE_ID, entry.aggregateId())
         .set(OUTBOX.AGGREGATE_TYPE, entry.aggregateType())
         .set(OUTBOX.EVENT_TYPE, entry.eventType())

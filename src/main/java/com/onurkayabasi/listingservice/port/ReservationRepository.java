@@ -2,7 +2,7 @@ package com.onurkayabasi.listingservice.port;
 
 import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.dto.ExpiringReservation;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,5 +23,6 @@ public interface ReservationRepository {
    * locked rows. Superseded holds may be deferred to a later batch. Recheck expiry with post-lock
    * time.
    */
-  List<ExpiringReservation> findExpiredForUpdateSkipLocked(Instant expiresAtUpperBound, int limit);
+  List<ExpiringReservation> findExpiredForUpdateSkipLocked(
+      OffsetDateTime expiresAtUpperBound, int limit);
 }

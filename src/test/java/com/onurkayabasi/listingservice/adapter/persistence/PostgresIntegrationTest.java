@@ -64,7 +64,7 @@ abstract class PostgresIntegrationTest {
   static final class DatabaseConfiguration {
     @Bean
     static Clock clock() {
-      return Clock.fixed(NOW, UTC);
+      return Clock.fixed(NOW.toInstant(), UTC);
     }
 
     @Bean

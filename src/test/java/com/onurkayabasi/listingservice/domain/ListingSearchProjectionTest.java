@@ -2,7 +2,7 @@ package com.onurkayabasi.listingservice.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,7 +13,7 @@ final class ListingSearchProjectionTest {
   private static final Currency CURRENCY = Currency.getInstance("EUR");
   private static final UUID ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-05T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-05T12:00:00Z");
 
   @ParameterizedTest
   @EnumSource(ListingStatus.class)
@@ -22,15 +22,15 @@ final class ListingSearchProjectionTest {
     var listing =
         new Listing(
             ID,
-            SELLER_ID,
             TIMESTAMP,
-            7,
+            TIMESTAMP.plusSeconds(60),
+            SELLER_ID,
             "Mountain bicycle",
             "Used once",
             12345,
             CURRENCY,
             status,
-            TIMESTAMP.plusSeconds(60));
+            7);
 
     // when
     var actual = ListingSearchProjection.from(listing);
@@ -49,15 +49,15 @@ final class ListingSearchProjectionTest {
     var listing =
         new Listing(
             ID,
-            SELLER_ID,
             TIMESTAMP,
-            7,
+            TIMESTAMP.plusSeconds(60),
+            SELLER_ID,
             "Mountain bicycle",
             "Used once",
             4_000_000_001L,
             currency,
             ListingStatus.AVAILABLE,
-            TIMESTAMP.plusSeconds(60));
+            7);
 
     // when
     var actual = ListingSearchProjection.from(listing);

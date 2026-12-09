@@ -15,7 +15,7 @@ import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.usecase.CreateListing;
 import com.onurkayabasi.listingservice.usecase.ReadListing;
 import com.onurkayabasi.listingservice.usecase.UpdateListing;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -342,17 +342,17 @@ final class ListingControllerIntegrationTest {
   }
 
   private static Listing listing() {
-    var now = Instant.parse("2026-12-08T10:00:00Z");
+    var now = OffsetDateTime.parse("2026-12-08T10:00:00Z");
     return new Listing(
         LISTING_ID,
-        SELLER_ID,
         now,
-        1,
+        now,
+        SELLER_ID,
         "Bike",
         "Used once",
         12345,
         Currency.getInstance("EUR"),
         ListingStatus.AVAILABLE,
-        now);
+        1);
   }
 }

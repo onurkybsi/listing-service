@@ -8,7 +8,7 @@ import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 
 /** Requires the caller's transaction and listing lock. */
 final class ReservationExpiration {
@@ -25,7 +25,7 @@ final class ReservationExpiration {
     this.reservationRepository = reservationRepository;
   }
 
-  boolean expireIfNecessary(Listing listing, Reservation reservation, Instant now) {
+  boolean expireIfNecessary(Listing listing, Reservation reservation, OffsetDateTime now) {
     if (!reservation.hasExpiredAt(now)) {
       return false;
     }

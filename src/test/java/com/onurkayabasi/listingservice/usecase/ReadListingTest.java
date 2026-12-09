@@ -11,7 +11,7 @@ import com.onurkayabasi.listingservice.domain.Listing;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.exception.NotFoundException;
 import com.onurkayabasi.listingservice.port.ListingRepository;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,7 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 final class ReadListingTest {
   private static final UUID LISTING_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Mock private ListingRepository listingRepository;
   @InjectMocks private ReadListing readListing;
@@ -40,15 +40,15 @@ final class ReadListingTest {
     var listing =
         new Listing(
             LISTING_ID,
-            SELLER_ID,
             TIMESTAMP,
-            7,
+            TIMESTAMP.plusSeconds(60),
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             status,
-            TIMESTAMP.plusSeconds(60));
+            7);
     when(listingRepository.findBy(any())).thenReturn(Optional.of(listing));
 
     // when

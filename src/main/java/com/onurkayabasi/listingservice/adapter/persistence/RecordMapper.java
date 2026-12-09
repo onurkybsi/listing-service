@@ -1,5 +1,7 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
+import static java.time.ZoneOffset.UTC;
+
 import com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.records.ListingsRecord;
 import com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.records.ReservationsRecord;
 import com.onurkayabasi.listingservice.domain.Listing;
@@ -14,26 +16,26 @@ final class RecordMapper {
   static Listing toListing(ListingsRecord record) {
     return new Listing(
         record.getId(),
+        record.getCreatedAt().withOffsetSameInstant(UTC),
+        record.getUpdatedAt().withOffsetSameInstant(UTC),
         record.getSellerId(),
-        record.getCreatedAt().toInstant(),
-        record.getVersion(),
         record.getTitle(),
         record.getDescription(),
         record.getPrice(),
         Currency.getInstance(record.getCurrency()),
         ListingStatus.valueOf(record.getStatus().getLiteral()),
-        record.getUpdatedAt().toInstant());
+        record.getVersion());
   }
 
   static Reservation toReservation(ReservationsRecord record) {
     return new Reservation(
         record.getId(),
-        record.getCreatedAt().toInstant(),
-        record.getUpdatedAt().toInstant(),
+        record.getCreatedAt().withOffsetSameInstant(UTC),
+        record.getUpdatedAt().withOffsetSameInstant(UTC),
         record.getListingId(),
         record.getBuyerId(),
-        record.getReservedAt().toInstant(),
-        record.getExpiresAt().toInstant(),
+        record.getReservedAt().withOffsetSameInstant(UTC),
+        record.getExpiresAt().withOffsetSameInstant(UTC),
         ReservationStatus.valueOf(record.getStatus().getLiteral()));
   }
 }

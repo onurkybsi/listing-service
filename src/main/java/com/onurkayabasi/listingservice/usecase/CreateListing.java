@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
+import static java.time.ZoneOffset.UTC;
 import static java.util.UUID.randomUUID;
 
 import com.onurkayabasi.listingservice.TransactionalExecutor;
@@ -31,19 +32,19 @@ public final class CreateListing {
 
   public Result execute(Command command) {
     return transactionalExecutor.execute(() -> {
-      var now = clock.instant();
+      var now = clock.instant().atOffset(UTC);
       var listing =
           new Listing(
               randomUUID(),
-              command.sellerId(),
               now,
-              1,
+              now,
+              command.sellerId(),
               command.title(),
               command.description(),
               command.price(),
               command.currency(),
               ListingStatus.AVAILABLE,
-              now);
+              1);
       listingRepository.insert(listing);
       outboxRepository.insert(ListingChangedEvent.from(randomUUID(), listing).toOutboxEntry());
       return new Result(listing);

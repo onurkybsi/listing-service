@@ -340,6 +340,12 @@ The four package-private adapters in `adapter.persistence` implement the listing
 reservation, outbox and failed-event repository ports. Generated SQL types remain
 inside that boundary. Mappings preserve IDs, currencies, minor-unit prices,
 statuses and timestamps; PostgreSQL timestamps retain microsecond precision.
+`Listing` components follow the `listings` column order: `id`, `createdAt`,
+`updatedAt`, `sellerId`, `title`, `description`, `price`, `currency`, `status`,
+`version`. Listing and reservation timestamps, repository expiry cutoffs, and
+use-case time values use `OffsetDateTime` at UTC. Database reads normalize the
+offset while preserving the instant. Clock reads convert immediately to UTC;
+test clocks convert back to `Instant` only where required by the Java `Clock` API.
 Updates preserve immutable identities and creation/hold times and throw when the
 target row is missing. Constraint and database failures propagate to the caller.
 
@@ -359,7 +365,7 @@ application flow after locking.
 
 `OutboxRepository.insert` accepts a generic `OutboxEntry<T>` carrying its ID,
 creation time, aggregate ID, aggregate type, event type and payload, ordered to
-match the outbox table. The adapter
+match the outbox table. Creation time uses `OffsetDateTime`. The adapter
 stores this metadata unchanged and serializes only `entry.payload()` as JSONB,
 using the caller's Spring-managed connection. It has no event-specific routing
 constants or dependency on `ListingChangedEvent`.
@@ -558,8 +564,10 @@ of both `Listing` and `ListingSearchProjection`.
 comes from the listing ID, and the entry ID and creation time match the event ID
 and occurrence time. Kafka uses the aggregate ID as its key, and indexing uses
 the event payload's `version`. The outbox has no separate version column.
-The event factory uses the listing's `updatedAt` as `occurredAt`. Both mapping
-factories copy the minor-unit price and currency without conversion or rounding.
+The event factory copies the listing's `updatedAt` (`OffsetDateTime`) to
+`occurredAt`, preserving its offset. Outbox metadata uses the same `OffsetDateTime`.
+Both mapping factories copy the minor-unit price and currency without conversion
+or rounding.
 
 Compatible event contract changes stay in the same Kafka topic. Breaking changes
 use a new topic, for example `listing-changed.v2`. The outbox's `event_type` retains
@@ -833,7 +841,10 @@ snapshot with an incremented version and `updatedAt` set to the supplied time,
 preserving all other fields. Invalid source states raise `IllegalStateException`;
 version overflow raises `ArithmeticException`. Reservation and cancellation flows
 use these methods after their business checks and supply application-clock post-lock
-time. Transaction, authorization, expiry and event persistence remain in the flows.
+time as an `OffsetDateTime` at UTC. Transaction, authorization, expiry and event
+persistence remain in the flows.
+
+Reservation expiry compares instants inclusively, including when offsets differ.
 
 `Reservation.cancel(now)` transitions an `ACTIVE` hold to `CANCELLED` and sets
 `updatedAt`, preserving its identities, creation time, reservation time and expiry.

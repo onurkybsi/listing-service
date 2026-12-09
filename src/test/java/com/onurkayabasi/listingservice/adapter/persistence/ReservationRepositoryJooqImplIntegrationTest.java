@@ -13,7 +13,7 @@ import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.dto.ExpiringReservation;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import java.sql.SQLException;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -266,7 +266,7 @@ final class ReservationRepositoryJooqImplIntegrationTest extends PostgresIntegra
     }
   }
 
-  private ExpiringReservation insertExpiringReservation(UUID listingId, Instant expiresAt) {
+  private ExpiringReservation insertExpiringReservation(UUID listingId, OffsetDateTime expiresAt) {
     var listing = listing(listingId).reserve(NOW);
     var reservation = reservation(listingId, expiresAt);
     listingRepository.insert(listing);

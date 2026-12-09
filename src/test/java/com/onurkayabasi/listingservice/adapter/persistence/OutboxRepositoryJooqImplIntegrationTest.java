@@ -32,7 +32,7 @@ final class OutboxRepositoryJooqImplIntegrationTest extends PostgresIntegrationT
     // then
     var actual = dsl.selectFrom(OUTBOX).fetchSingle();
     assertThat(actual.getId()).isEqualTo(entry.id());
-    assertThat(actual.getCreatedAt().toInstant()).isEqualTo(entry.createdAt());
+    assertThat(actual.getCreatedAt()).isEqualTo(entry.createdAt());
     assertThat(actual.getAggregateId()).isEqualTo(entry.aggregateId());
     assertThat(actual.getAggregateType()).isEqualTo(entry.aggregateType());
     assertThat(actual.getEventType()).isEqualTo(entry.eventType());

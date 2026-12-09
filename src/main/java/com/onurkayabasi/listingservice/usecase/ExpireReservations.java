@@ -1,5 +1,7 @@
 package com.onurkayabasi.listingservice.usecase;
 
+import static java.time.ZoneOffset.UTC;
+
 import com.onurkayabasi.listingservice.TransactionalExecutor;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
@@ -28,9 +30,11 @@ public final class ExpireReservations {
   public Result execute(Command command) {
     return transactionalExecutor.execute(() -> {
       var expiring =
-          reservationRepository.findExpiredForUpdateSkipLocked(clock.instant(), command.limit());
+          reservationRepository.findExpiredForUpdateSkipLocked(
+              clock.instant().atOffset(UTC), command.limit());
       expiring.forEach(e ->
-          reservationExpiration.expireIfNecessary(e.listing(), e.reservation(), clock.instant()));
+          reservationExpiration.expireIfNecessary(
+              e.listing(), e.reservation(), clock.instant().atOffset(UTC)));
       return new Result(expiring.size());
     });
   }

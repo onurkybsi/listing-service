@@ -54,7 +54,7 @@ final class TransactionWiringIntegrationTest extends PostgresIntegrationTest {
                 assertThat(failure).isInstanceOf(SQLException.class);
                 assertThat(((SQLException) failure).getSQLState()).isEqualTo("55P03");
               }
-              return postLockTime;
+              return postLockTime.toInstant();
             })
         .when(clock)
         .instant();
@@ -83,14 +83,14 @@ final class TransactionWiringIntegrationTest extends PostgresIntegrationTest {
     doAnswer(
             invocation -> {
               if (reads.getAndIncrement() == 0) {
-                return NOW;
+                return NOW.toInstant();
               }
               try (var connection = connection(true)) {
                 var failure = catchThrowable(() -> tryLockingListing(connection, listing.id()));
                 assertThat(failure).isInstanceOf(SQLException.class);
                 assertThat(((SQLException) failure).getSQLState()).isEqualTo("55P03");
               }
-              return postLockTime;
+              return postLockTime.toInstant();
             })
         .when(clock)
         .instant();

@@ -130,15 +130,15 @@ final class ListingRepositoryJooqImplIntegrationTest extends PostgresIntegration
       var changed =
           new Listing(
               original.id(),
-              original.sellerId(),
               original.createdAt(),
-              2,
+              NOW.plusSeconds(1),
+              original.sellerId(),
               "Updated title",
               "Updated description",
               250,
               Currency.getInstance("JPY"),
               ListingStatus.RESERVED,
-              NOW.plusSeconds(1));
+              2);
 
       // when
       underTest.update(changed);

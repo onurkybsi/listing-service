@@ -14,7 +14,7 @@ import com.onurkayabasi.listingservice.exception.PermanentException;
 import com.onurkayabasi.listingservice.exception.RetryableException;
 import com.onurkayabasi.listingservice.port.FailedEventRepository;
 import java.io.IOException;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -87,7 +87,7 @@ final class RecordFailedEventTest {
     var event =
         new ListingChangedEvent(
             UUID.fromString("00000000-0000-0000-0000-000000000001"),
-            Instant.parse("2026-03-01T10:00:00Z"),
+            OffsetDateTime.parse("2026-03-01T10:00:00Z"),
             new ListingChangedEvent.Payload(
                 UUID.fromString("00000000-0000-0000-0000-000000000002"),
                 7,

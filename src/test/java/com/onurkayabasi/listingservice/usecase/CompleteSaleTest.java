@@ -22,7 +22,7 @@ import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
 import java.time.Clock;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,7 +46,7 @@ final class CompleteSaleTest {
   private static final UUID RESERVATION_ID =
       UUID.fromString("00000000-0000-0000-0000-000000000005");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000006");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Mock private Clock clock;
   private boolean committed;
@@ -74,7 +74,7 @@ final class CompleteSaleTest {
     var command = command();
     var now = reservation().expiresAt().minusNanos(nanosBeforeExpiry);
     stubCurrentReservation();
-    when(clock.instant()).thenReturn(now);
+    when(clock.instant()).thenReturn(now.toInstant());
 
     // when
     var actual = completeSale.execute(command);
@@ -93,15 +93,15 @@ final class CompleteSaleTest {
     var expectedListing =
         new Listing(
             LISTING_ID,
-            SELLER_ID,
             TIMESTAMP.minusSeconds(3600),
-            8,
+            now,
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             ListingStatus.SOLD,
-            now);
+            8);
     assertThat(actual).isEqualTo(new CompleteSale.Result(expected));
     var order =
         inOrder(
@@ -215,7 +215,7 @@ final class CompleteSaleTest {
     var reservation = reservation();
     var now = reservation.expiresAt().plusNanos(nanosAfterExpiry);
     stubCurrentReservation();
-    when(clock.instant()).thenReturn(now);
+    when(clock.instant()).thenReturn(now.toInstant());
 
     // when
     var actual = catchThrowable(() -> completeSale.execute(command));
@@ -234,15 +234,15 @@ final class CompleteSaleTest {
     var expectedListing =
         new Listing(
             LISTING_ID,
-            SELLER_ID,
             TIMESTAMP.minusSeconds(3600),
-            8,
+            now,
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             ListingStatus.AVAILABLE,
-            now);
+            8);
     assertThat(actual)
         .isInstanceOf(ConflictException.class)
         .hasMessage("Reservation has expired: " + RESERVATION_ID);
@@ -292,15 +292,15 @@ final class CompleteSaleTest {
   private static Listing listing(ListingStatus status) {
     return new Listing(
         LISTING_ID,
-        SELLER_ID,
         TIMESTAMP.minusSeconds(3600),
-        7,
+        TIMESTAMP.minusSeconds(300),
+        SELLER_ID,
         "Bicycle",
         "Used once",
         12345,
         Currency.getInstance("EUR"),
         status,
-        TIMESTAMP.minusSeconds(300));
+        7);
   }
 
   private static Reservation reservation() {

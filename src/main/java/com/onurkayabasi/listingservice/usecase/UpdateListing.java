@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
+import static java.time.ZoneOffset.UTC;
 import static java.util.UUID.randomUUID;
 
 import com.onurkayabasi.listingservice.TransactionalExecutor;
@@ -12,7 +13,7 @@ import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
 import java.time.Clock;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 
@@ -43,7 +44,7 @@ public final class UpdateListing {
     return transactionalExecutor.execute(() -> {
       var listing = lockListing(command);
       return switch (listing.status()) {
-        case AVAILABLE -> updateAvailable(command, listing, clock.instant());
+        case AVAILABLE -> updateAvailable(command, listing, clock.instant().atOffset(UTC));
         case RESERVED -> updateReserved(command, listing);
         case SOLD -> rejectSold(listing);
       };
@@ -61,26 +62,26 @@ public final class UpdateListing {
     return listing;
   }
 
-  private Result updateAvailable(Command command, Listing listing, Instant now) {
+  private Result updateAvailable(Command command, Listing listing, OffsetDateTime now) {
     var updated =
         new Listing(
             listing.id(),
-            listing.sellerId(),
             listing.createdAt(),
-            Math.incrementExact(listing.version()),
+            now,
+            listing.sellerId(),
             command.title(),
             command.description(),
             command.price(),
             command.currency(),
             listing.status(),
-            now);
+            Math.incrementExact(listing.version()));
     listingRepository.update(updated);
     outboxRepository.insert(ListingChangedEvent.from(randomUUID(), updated).toOutboxEntry());
     return new Result(updated);
   }
 
   private Result updateReserved(Command command, Listing listing) {
-    var now = clock.instant();
+    var now = clock.instant().atOffset(UTC);
     var reservation =
         reservationRepository
             .findActiveBy(listing.id())

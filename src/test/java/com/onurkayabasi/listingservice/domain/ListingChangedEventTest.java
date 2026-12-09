@@ -4,11 +4,11 @@ import static com.onurkayabasi.listingservice.fixture.Fixtures.listing;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.onurkayabasi.listingservice.dto.OutboxEntry;
-import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -18,15 +18,21 @@ final class ListingChangedEventTest {
   private static final UUID EVENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final UUID LISTING_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-05T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-05T12:00:00Z");
 
   @Nested
   final class ToOutboxEntry {
-    @Test
-    void should_CreateListingEntry_When_EventIsConverted() {
+    @ParameterizedTest
+    @ValueSource(strings = {"Z", "+03:00", "-05:00"})
+    void should_CreateListingEntry_When_EventIsConverted(String offset) {
       // given
       var listing = listing(LISTING_ID);
-      var underTest = ListingChangedEvent.from(EVENT_ID, listing);
+      var event = ListingChangedEvent.from(EVENT_ID, listing);
+      var underTest =
+          new ListingChangedEvent(
+              event.id(),
+              event.occurredAt().withOffsetSameInstant(ZoneOffset.of(offset)),
+              event.payload());
 
       // when
       var actual = underTest.toOutboxEntry();
@@ -35,7 +41,7 @@ final class ListingChangedEventTest {
       var expected =
           new OutboxEntry<>(
               EVENT_ID,
-              listing.updatedAt(),
+              listing.updatedAt().withOffsetSameInstant(ZoneOffset.of(offset)),
               LISTING_ID,
               "Listing",
               "listing-changed.v1",
@@ -54,15 +60,15 @@ final class ListingChangedEventTest {
       var listing =
           new Listing(
               LISTING_ID,
-              SELLER_ID,
               TIMESTAMP,
-              7,
+              updatedAt,
+              SELLER_ID,
               "Mountain bicycle",
               "Used once",
               12345,
               CURRENCY,
               status,
-              updatedAt);
+              7);
 
       // when
       var actual = ListingChangedEvent.from(EVENT_ID, listing);
@@ -85,15 +91,15 @@ final class ListingChangedEventTest {
       var listing =
           new Listing(
               LISTING_ID,
-              SELLER_ID,
               TIMESTAMP,
-              7,
+              TIMESTAMP.plusSeconds(60),
+              SELLER_ID,
               "Mountain bicycle",
               "Used once",
               4_000_000_001L,
               currency,
               ListingStatus.AVAILABLE,
-              TIMESTAMP.plusSeconds(60));
+              7);
 
       // when
       var actual = ListingChangedEvent.from(EVENT_ID, listing);

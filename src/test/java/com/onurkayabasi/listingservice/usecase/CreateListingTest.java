@@ -14,7 +14,7 @@ import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import java.time.Clock;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -28,7 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 final class CreateListingTest {
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Mock private Clock clock;
   @InjectMocks private CreateListing createListing;
@@ -43,7 +43,7 @@ final class CreateListingTest {
     var command = command(currencyCode);
     when(transactionalExecutor.execute(any()))
         .thenAnswer(invocation -> invocation.<Supplier<CreateListing.Result>>getArgument(0).get());
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
 
     // when
     var actual = createListing.execute(command);
@@ -52,15 +52,15 @@ final class CreateListingTest {
     var expected =
         new Listing(
             actual.listing().id(),
-            SELLER_ID,
             TIMESTAMP,
-            1,
+            TIMESTAMP,
+            SELLER_ID,
             "Mountain bicycle",
             "Used once",
             4_000_000_001L,
             Currency.getInstance(currencyCode),
             ListingStatus.AVAILABLE,
-            TIMESTAMP);
+            1);
     assertThat(actual).isEqualTo(new CreateListing.Result(expected));
     assertThat(actual.listing().id()).isNotNull();
     var order = inOrder(transactionalExecutor, clock, listingRepository, outboxRepository);

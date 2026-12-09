@@ -13,7 +13,7 @@ import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.usecase.CancelReservation;
 import com.onurkayabasi.listingservice.usecase.ReserveListing;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
@@ -197,7 +197,7 @@ final class ReservationControllerIntegrationTest {
   }
 
   private static Reservation reservation(ReservationStatus status) {
-    var now = Instant.parse("2026-12-08T10:00:00Z");
+    var now = OffsetDateTime.parse("2026-12-08T10:00:00Z");
     return new Reservation(
         RESERVATION_ID, now, now, LISTING_ID, BUYER_ID, now, now.plusSeconds(900), status);
   }

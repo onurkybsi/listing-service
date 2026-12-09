@@ -1,6 +1,6 @@
 package com.onurkayabasi.listingservice.domain;
 
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
@@ -10,20 +10,20 @@ import java.util.UUID;
  */
 public record Reservation(
     UUID id,
-    Instant createdAt,
-    Instant updatedAt,
+    OffsetDateTime createdAt,
+    OffsetDateTime updatedAt,
     UUID listingId,
     UUID buyerId,
-    Instant reservedAt,
-    Instant expiresAt,
+    OffsetDateTime reservedAt,
+    OffsetDateTime expiresAt,
     ReservationStatus status) {
   /** Checks inclusive expiry regardless of status. Supply post-lock time. */
-  public boolean hasExpiredAt(Instant now) {
+  public boolean hasExpiredAt(OffsetDateTime now) {
     return !now.isBefore(expiresAt);
   }
 
   /** Requires ACTIVE status. The caller checks authorization and expiry. */
-  public Reservation cancel(Instant now) {
+  public Reservation cancel(OffsetDateTime now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot cancel reservation with status " + status);
     }
@@ -32,7 +32,7 @@ public record Reservation(
   }
 
   /** Requires ACTIVE status. The caller checks payment confirmation and expiry. */
-  public Reservation complete(Instant now) {
+  public Reservation complete(OffsetDateTime now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot complete reservation with status " + status);
     }
@@ -41,7 +41,7 @@ public record Reservation(
   }
 
   /** Requires ACTIVE status. The caller checks expiry. */
-  public Reservation expire(Instant now) {
+  public Reservation expire(OffsetDateTime now) {
     if (status != ReservationStatus.ACTIVE) {
       throw new IllegalStateException("Cannot expire reservation with status " + status);
     }

@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
+import static java.time.ZoneOffset.UTC;
 import static java.util.UUID.randomUUID;
 
 import com.onurkayabasi.listingservice.TransactionalExecutor;
@@ -14,7 +15,7 @@ import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 public final class ReserveListing {
@@ -45,7 +46,7 @@ public final class ReserveListing {
   public Result execute(Command command) {
     return transactionalExecutor.execute(() -> {
       var listing = lockListing(command);
-      var now = clock.instant();
+      var now = clock.instant().atOffset(UTC);
       return switch (listing.status()) {
         case AVAILABLE -> reserveAvailable(command, listing, now);
         case RESERVED -> retryReserved(command, listing, now);
@@ -60,7 +61,7 @@ public final class ReserveListing {
         .orElseThrow(() -> new NotFoundException("Listing not found: " + command.listingId()));
   }
 
-  private Result reserveAvailable(Command command, Listing listing, Instant now) {
+  private Result reserveAvailable(Command command, Listing listing, OffsetDateTime now) {
     var updated = listing.reserve(now);
     var reservation =
         new Reservation(
@@ -78,7 +79,7 @@ public final class ReserveListing {
     return new Result(reservation);
   }
 
-  private Result retryReserved(Command command, Listing listing, Instant now) {
+  private Result retryReserved(Command command, Listing listing, OffsetDateTime now) {
     var reservation =
         reservationRepository
             .findActiveBy(listing.id())

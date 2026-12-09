@@ -22,7 +22,7 @@ import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
 import java.time.Clock;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,7 +46,7 @@ final class ReserveListingTest {
   private static final UUID RESERVATION_ID =
       UUID.fromString("00000000-0000-0000-0000-000000000004");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000005");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Mock private Clock clock;
   @Mock private ListingRepository listingRepository;
@@ -67,7 +67,7 @@ final class ReserveListingTest {
     var command = new ReserveListing.Command(LISTING_ID, BUYER_ID);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.AVAILABLE)));
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
 
     // when
     var actual = reserveListing.execute(command);
@@ -86,15 +86,15 @@ final class ReserveListingTest {
     var expectedListing =
         new Listing(
             LISTING_ID,
-            SELLER_ID,
             TIMESTAMP.minusSeconds(3600),
-            8,
+            TIMESTAMP,
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             ListingStatus.RESERVED,
-            TIMESTAMP);
+            8);
     assertThat(actual).isEqualTo(new ReserveListing.Result(expected));
     assertThat(expected.id()).isNotNull().isNotEqualTo(LISTING_ID);
     var order =
@@ -134,7 +134,7 @@ final class ReserveListingTest {
     var reservation = reservation(secondsUntilExpiry);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation));
 
     // when
@@ -159,7 +159,7 @@ final class ReserveListingTest {
     var previous = reservation(secondsUntilExpiry);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(previous));
 
     // when
@@ -189,27 +189,27 @@ final class ReserveListingTest {
     var expectedReleased =
         new Listing(
             LISTING_ID,
-            SELLER_ID,
             TIMESTAMP.minusSeconds(3600),
-            8,
+            TIMESTAMP,
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             ListingStatus.AVAILABLE,
-            TIMESTAMP);
+            8);
     var expectedReserved =
         new Listing(
             LISTING_ID,
-            SELLER_ID,
             TIMESTAMP.minusSeconds(3600),
-            9,
+            TIMESTAMP,
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             ListingStatus.RESERVED,
-            TIMESTAMP);
+            9);
     assertThat(actual).isEqualTo(new ReserveListing.Result(expected));
     assertThat(actual.reservation().id()).isNotEqualTo(RESERVATION_ID);
     var order =
@@ -267,7 +267,7 @@ final class ReserveListingTest {
     var command = new ReserveListing.Command(LISTING_ID, BUYER_ID);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.empty());
 
     // when
@@ -289,7 +289,7 @@ final class ReserveListingTest {
     var command = new ReserveListing.Command(LISTING_ID, OTHER_BUYER_ID);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation(600)));
 
     // when
@@ -309,7 +309,7 @@ final class ReserveListingTest {
     var command = new ReserveListing.Command(LISTING_ID, BUYER_ID);
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.SOLD)));
-    when(clock.instant()).thenReturn(TIMESTAMP);
+    when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
 
     // when
     var actual = catchThrowable(() -> reserveListing.execute(command));
@@ -326,15 +326,15 @@ final class ReserveListingTest {
   private static Listing listing(ListingStatus status) {
     return new Listing(
         LISTING_ID,
-        SELLER_ID,
         TIMESTAMP.minusSeconds(3600),
-        7,
+        TIMESTAMP.minusSeconds(1800),
+        SELLER_ID,
         "Bicycle",
         "Used once",
         12345,
         Currency.getInstance("EUR"),
         status,
-        TIMESTAMP.minusSeconds(1800));
+        7);
   }
 
   private static Reservation reservation(long secondsUntilExpiry) {

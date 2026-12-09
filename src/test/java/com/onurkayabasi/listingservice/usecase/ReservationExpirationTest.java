@@ -14,7 +14,7 @@ import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -32,7 +32,7 @@ final class ReservationExpirationTest {
   private static final UUID RESERVATION_ID =
       UUID.fromString("00000000-0000-0000-0000-000000000003");
   private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000004");
-  private static final Instant TIMESTAMP = Instant.parse("2026-12-07T12:00:00Z");
+  private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
@@ -56,15 +56,15 @@ final class ReservationExpirationTest {
     var expectedListing =
         new Listing(
             LISTING_ID,
-            SELLER_ID,
             TIMESTAMP.minusSeconds(3600),
-            8,
+            now,
+            SELLER_ID,
             "Bicycle",
             "Used once",
             12345,
             Currency.getInstance("EUR"),
             ListingStatus.AVAILABLE,
-            now);
+            8);
     var expectedExpired =
         new Reservation(
             RESERVATION_ID,
@@ -116,15 +116,15 @@ final class ReservationExpirationTest {
   private static Listing listing() {
     return new Listing(
         LISTING_ID,
-        SELLER_ID,
         TIMESTAMP.minusSeconds(3600),
-        7,
+        TIMESTAMP.minusSeconds(900),
+        SELLER_ID,
         "Bicycle",
         "Used once",
         12345,
         Currency.getInstance("EUR"),
         ListingStatus.RESERVED,
-        TIMESTAMP.minusSeconds(900));
+        7);
   }
 
   private static Reservation reservation() {

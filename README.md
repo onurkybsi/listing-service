@@ -11,8 +11,8 @@ Spring transaction wiring (T21), Kafka infrastructure (T23), Debezium outbox
 delivery (T24), and Elasticsearch infrastructure and mapping (T25) are implemented.
 Elasticsearch search and versioned indexing adapters (T26) are implemented.
 The listing-change Kafka listener and delivery policy (T27) are implemented.
-Expiration scheduling and the operator retry endpoint remain in T28; diagrams
-include those planned integrations.
+Background expiration scheduling (T28) is implemented. Failed-event retry remains
+a plain Java flow without an operator HTTP endpoint.
 
 ## Local PostgreSQL
 
@@ -442,7 +442,37 @@ to `ListingRepository`, `ReservationRepository`, `OutboxRepository`,
 runtime startup requires those port beans. PostgreSQL repository beans are supplied
 by T20, the transaction adapter by T21 and the search adapter by T26. The flow and HTTP
 tests use mocks, while repository tests use isolated PostgreSQL instances.
-The expiration use case does not run automatically; scheduling remains T28.
+`ReservationExpirationScheduler` runs one synchronous `ExpireReservations` batch
+per tick. The first run starts after the configured delay; each later run waits
+that delay after the previous run completes. Runs do not overlap within an
+instance. Multiple instances use the existing skip-locked claims; no distributed
+scheduler lock is needed.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `scheduling.reservation-expiration.enabled` | `true` | Start the background scheduler |
+| `scheduling.reservation-expiration.batch-size` | `100` | Maximum reservations claimed per transaction; must be positive |
+| `scheduling.reservation-expiration.fixed-delay-ms` | `5000` | Initial delay and delay between completed runs, in milliseconds; must be positive |
+
+Override these through Spring configuration or the corresponding environment
+variables, for example `SCHEDULING_RESERVATIONEXPIRATION_BATCHSIZE=200`. Invalid bounds
+fail startup when scheduling is enabled. Set
+`SCHEDULING_RESERVATIONEXPIRATION_ENABLED=false` to disable background expiration.
+
+The scheduler logs failures with stack traces at ERROR and tries again on the next
+scheduled tick, leaving the use case's rollback behavior intact. Full batches log
+WARN because a backlog may remain; repeated warnings suggest increasing throughput
+or investigating slow dependencies. Enable
+`logging.level.com.onurkayabasi.listingservice.entrypoint.scheduling=DEBUG` to see
+batch starts and completion counts, including empty batches.
+A start without a matching completion or failure helps identify a blocked run.
+A full batch waits for the next tick rather than draining in an unbounded loop.
+
+Run the scheduler tests without external services:
+
+```sh
+./gradlew test --tests '*scheduling.*'
+```
 
 Domain records assume semantically valid input. HTTP entrypoints validate DTOs
 with Jakarta Bean Validation before conversion, without repeating validation in
@@ -650,12 +680,10 @@ no automatic failure replay loop. An operator must correct the cause and
 explicitly request another attempt. Repeated and concurrent listing retries are
 protected by listing versions; other event handlers need their own idempotency.
 
-The T28 operator adapter will expose `POST /failed-events/{id}/retry`, load the
-selected record, decode it using its original contract, and route it
-to the corresponding typed retry flow. It will report the processing outcome or
-map exceptions to protocol errors. A request timeout leaves the outcome uncertain;
-another explicit attempt must be safe. HTTP operator authorization, endpoint wiring
-and admission limits remain in T28, following the flow-first task plan.
+No operator HTTP endpoint or persisted-failure lookup/dispatch adapter is provided.
+Programmatic callers of `RetryFailedEvent` supply an already decoded failure and
+its typed processor. Loading and decoding stored failures remains outside this
+implementation's scope.
 
 Tests verify full snapshot mapping and failure propagation, actual indexing and
 direct retry outcomes, generic event/result types, original topic preservation,
@@ -850,7 +878,8 @@ adds no persistence operations. Cancel and completion flows use the boolean to
 report expiry after commit. All callers supply post-lock time.
 
 `ExpireReservations.execute(Command)` processes a validated positive batch limit
-without a scheduler. One transaction claims and processes the whole bounded batch.
+independently of scheduling. One transaction claims and processes the whole bounded
+batch.
 `ReservationRepository.findExpiredForUpdateSkipLocked(expiresAtUpperBound, limit)`
 claims up to that many reserved listings with expired active holds, considering
 expiry then listing ID order and skipping listing rows locked by other workers.
@@ -866,8 +895,9 @@ A newer unexpired hold is left unchanged. The batch uses sequential `forEach`
 iteration and ignores the helper's per-item return value. The result reports the
 number of processed reservations, including any left unchanged. Selection, all
 writes and outbox inserts commit together; any failure propagates and rolls back the entire batch. Other workers can claim
-unlocked listings without waiting for this batch's row locks. Scheduling is added
-in T28. The T20 adapter tests verify status and expiry filtering, ordering,
+unlocked listings without waiting for this batch's row locks. The T28 scheduler
+invokes this flow once per tick. The T20 adapter tests verify status and expiry
+filtering, ordering,
 bounded claims, listing and reservation lock retention, and skipping locked rows
 in either table. Full competing-worker and business-flow race
 coverage and whole-batch rollback verification remain T22. The flow tests verify the interface contract and

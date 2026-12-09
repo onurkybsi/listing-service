@@ -6,12 +6,11 @@ sequenceDiagram
     participant Recovery as FailedEventRecoverer
     participant Index as IndexListingChangedEvent
     participant Record as RecordFailedEvent
-    participant API as Operator HTTP endpoint (planned T28)
     participant Retry as RetryFailedEvent
   end
   participant ES as Elasticsearch via ListingSearchRepository
   participant D as PostgreSQL failed_event via FailedEventRepository
-  actor Operator
+  actor Caller as Programmatic retry caller
 
   K->>Consumer: Deliver listing event with original topic
   Note over Consumer,Index: Listing-specific factory deserializes ListingChangedEvent; trust internally produced payloads; no global event type
@@ -68,24 +67,18 @@ sequenceDiagram
   Note over Consumer,K: Auto-commit disabled; default synchronous BATCH commits only after processing or durable recovery
   Note over Consumer,K: Restart or rebalance replays uncommitted work; uncertain recovery can append duplicate failure records
   Note over Record,D: T20 adapter generates UUIDs and clock timestamps; adapter joins an existing transaction or uses JDBC auto-commit
-  Note over Operator,D: Correct the cause before requesting direct retry; no automatic replay loop
-  Operator->>API: POST /failed-events/{id}/retry
-  API->>D: Load selected failure (adapter lookup planned T28)
-  D-->>API: FailedEvent with original topic and event
-  API->>API: Decode original contract; select matching typed processor
-  API->>Retry: Execute with selected failure record
+  Note over Caller,Retry: Correct the cause first; caller supplies decoded failure and typed processor; no HTTP endpoint or automatic replay
+  Caller->>Retry: Execute with original event and topic
   Retry->>Index: Directly invoke shared operation with original event
   Index->>ES: Apply full snapshot using listing ID and version
   alt Applied or verified superseded
     ES-->>Index: Applied or DuplicateOrOlder
     Index-->>Retry: Actual indexing outcome
-    Retry-->>API: Result containing actual outcome
-    API-->>Operator: Report processed or already superseded
+    Retry-->>Caller: Result containing actual outcome
   else Retry attempt fails
     ES-->>Index: Permanent, retryable or unknown exception
     Index-->>Retry: Propagate exception unchanged
-    Retry-->>API: Propagate exception unchanged
-    API-->>Operator: Report failure through protocol mapping
+    Retry-->>Caller: Propagate exception unchanged
   end
 
   Note over Retry,D: Retain original record; direct retry does not invoke Kafka delivery policy, publish messages or acknowledge offsets

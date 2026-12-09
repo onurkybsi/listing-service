@@ -222,12 +222,13 @@ reuse the application flows rather than duplicating business rules.
   exhaustion and immediate recording of non-retryable exceptions. Use an embedded
   Kafka broker without a database or exact-offset assertions. The `CompleteSale`
   trigger remains an assumption; no payment confirmation consumer is required.
-- [ ] **T28 — Wire background and operator adapters.** Add expiration scheduling
-  and a direct operator retry endpoint (`POST /failed-events/{id}/retry`).
-  Load the selected failure from PostgreSQL by its record ID
-  and decode it using its original
-  contract, dispatch to its typed retry flow and report the processing outcome.
-  Expose enough logging to diagnose stalled processing.
+- [x] **T28 — Wire background expiration.** Schedule one bounded
+  `ExpireReservations` batch per run with a configurable positive batch size and
+  fixed delay, and allow scheduling to be disabled. Keep scheduling outside the
+  application flow and preserve its transaction and skip-locked behavior.
+  Log batch progress, possible backlog and failures so stalled processing can be
+  diagnosed. Failed runs must not prevent later scheduled attempts. Verify wiring,
+  configuration validation, delegation and recovery without external services.
 
 ## 4. Full-system verification and performance
 

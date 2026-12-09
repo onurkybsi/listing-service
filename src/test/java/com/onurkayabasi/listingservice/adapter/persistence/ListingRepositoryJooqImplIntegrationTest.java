@@ -13,10 +13,12 @@ import java.util.Optional;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
-final class ListingRepositoryJooqImplIntegrationTest extends PostgresIntegrationTest {
+@Import(ListingRepositoryJooqImpl.class)
+final class ListingRepositoryJooqImplIntegrationTest extends PostgresqlIntegrationTest {
   @Autowired private ListingRepositoryJooqImpl underTest;
 
   @Nested

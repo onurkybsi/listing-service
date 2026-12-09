@@ -12,10 +12,12 @@ import com.onurkayabasi.listingservice.dto.OutboxEntry;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import tools.jackson.databind.json.JsonMapper;
 
-final class OutboxRepositoryJooqImplIntegrationTest extends PostgresIntegrationTest {
+@Import(OutboxRepositoryJooqImpl.class)
+final class OutboxRepositoryJooqImplIntegrationTest extends PostgresqlIntegrationTest {
   @Autowired private JsonMapper jsonMapper;
   @Autowired private OutboxRepositoryJooqImpl underTest;
 

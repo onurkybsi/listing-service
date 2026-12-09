@@ -1,30 +1,23 @@
 package com.onurkayabasi.listingservice.adapter.persistence;
 
-import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
-import static java.time.ZoneOffset.UTC;
-
+import com.onurkayabasi.listingservice.support.WithPostgresql;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.time.Clock;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-@SpringJUnitConfig(PostgresIntegrationTest.DatabaseConfiguration.class)
+@SpringJUnitConfig
 @TestPropertySource("classpath:application.properties")
 @Tag("database")
-abstract class PostgresIntegrationTest {
+@WithPostgresql
+abstract class PostgresqlIntegrationTest {
   @Autowired DSLContext dsl;
   @Autowired private PostgreSQLContainer postgres;
   @Autowired PlatformTransactionManager transactionManager;
@@ -49,36 +42,6 @@ abstract class PostgresIntegrationTest {
       try (var rows = statement.executeQuery()) {
         assert rows.next();
       }
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  @EnableAutoConfiguration
-  @Import({
-    ListingRepositoryJooqImpl.class,
-    ReservationRepositoryJooqImpl.class,
-    OutboxRepositoryJooqImpl.class,
-    FailedEventRepositoryJooqImpl.class,
-    TransactionalExecutorSpringImpl.class
-  })
-  static final class DatabaseConfiguration {
-    @Bean
-    static Clock clock() {
-      return Clock.fixed(NOW.toInstant(), UTC);
-    }
-
-    @Bean
-    static DynamicPropertyRegistrar databaseProperties(PostgreSQLContainer postgres) {
-      return registry -> {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-      };
-    }
-
-    @Bean(initMethod = "start", destroyMethod = "stop")
-    static PostgreSQLContainer postgres() {
-      return new PostgreSQLContainer("postgres:18");
     }
   }
 }

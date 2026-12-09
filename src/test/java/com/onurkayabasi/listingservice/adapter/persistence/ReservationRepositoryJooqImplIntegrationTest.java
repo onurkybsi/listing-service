@@ -22,10 +22,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
-final class ReservationRepositoryJooqImplIntegrationTest extends PostgresIntegrationTest {
+@Import({ReservationRepositoryJooqImpl.class, ListingRepositoryJooqImpl.class})
+final class ReservationRepositoryJooqImplIntegrationTest extends PostgresqlIntegrationTest {
   @Autowired private ListingRepository listingRepository;
   @Autowired private ReservationRepositoryJooqImpl underTest;
 

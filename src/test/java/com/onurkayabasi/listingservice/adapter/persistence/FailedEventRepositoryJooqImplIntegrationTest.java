@@ -10,9 +10,11 @@ import com.onurkayabasi.listingservice.dto.FailedEvent;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import tools.jackson.databind.json.JsonMapper;
 
-final class FailedEventRepositoryJooqImplIntegrationTest extends PostgresIntegrationTest {
+@Import(FailedEventRepositoryJooqImpl.class)
+final class FailedEventRepositoryJooqImplIntegrationTest extends PostgresqlIntegrationTest {
   @Autowired private JsonMapper jsonMapper;
   @Autowired private FailedEventRepositoryJooqImpl underTest;
 

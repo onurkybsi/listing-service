@@ -11,8 +11,14 @@ import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 
-final class TransactionalExecutorSpringImplIntegrationTest extends PostgresIntegrationTest {
+@Import({
+  TransactionalExecutorSpringImpl.class,
+  ListingRepositoryJooqImpl.class,
+  OutboxRepositoryJooqImpl.class
+})
+final class TransactionalExecutorSpringImplIntegrationTest extends PostgresqlIntegrationTest {
   @Autowired private ListingRepository listings;
   @Autowired private OutboxRepository outbox;
   @Autowired private TransactionalExecutor underTest;

@@ -386,18 +386,48 @@ Run the PostgreSQL repository tests with Docker available:
 ./gradlew databaseTest
 ```
 
-Each repository adapter has its own integration test class. Shared test setup
-manages a temporary PostgreSQL instance through Spring and clears data before each
-test. Listing and reservation factories live in the test `fixture` package.
+Each repository adapter has its own integration test class. The reusable
+`@WithPostgresql` annotation in the test `support` package imports a Spring-managed
+PostgreSQL 18 container and supplies its dynamically mapped datasource URL and
+credentials. Logical replication is enabled for future CDC tests. The container
+starts before datasource initialization and stops when its Spring context closes;
+tests with the same cached context share the container.
+
+The annotation supports test classes and composed annotations and is inherited by
+subclasses. It imports the minimal Spring Boot persistence auto-configuration:
+datasource, Flyway migrations, JDBC transaction manager, transaction support, jOOQ
+and Jackson for repository JSONB payloads. It also imports
+`FixedClockTestConfiguration`, which supplies a UTC `Clock` fixed at `Fixtures.NOW`.
+Application beans remain explicit;
+the annotation does not enable broad auto-configuration, add a test tag or clear
+data. For example:
+
+```java
+@WithPostgresql
+@SpringJUnitConfig
+@Import(ListingRepositoryJooqImpl.class)
+final class ListingRepositoryTest {}
+```
+
+`PostgresqlIntegrationTest` uses this annotation while retaining the Spring test
+context, the `database` tag and cleanup before each test. It needs no nested
+database configuration. Each concrete test explicitly
+imports the repository adapter under test and any adapters needed to arrange its
+data. Transaction executor tests explicitly import their collaborating adapters.
+The shared fixed clock supplies deterministic timestamps.
+Listing and reservation factories live in the test `fixture` package.
+The current repository assertions compare timestamp offsets with UTC fixtures;
+on hosts using another timezone, run
+`JAVA_TOOL_OPTIONS=-Duser.timezone=UTC ./gradlew databaseTest`.
 The tests use the production migrations and Spring/jOOQ wiring
 to verify snapshots, updates, constraints, lock retention, skip-locked expiry
 claims, routing metadata, generic JSON preservation, caller-controlled rollback
 and database failures. The application-flow and HTTP tests run in `test`;
 `databaseTest` is an explicit additional check. Docker is needed whenever source
 generation runs and for every database test run; neither workflow uses the Compose
-database. Transaction wiring tests also verify commit visibility, rollback across
-state and outbox writes, null-result commits, nested-boundary rejection, and expiry
-clock reads while database locks are held. Full business-flow race and whole-batch
+database. Transaction executor tests also verify commit visibility, rollback across
+state and outbox writes, null-result commits and nested-boundary rejection. Expiry
+handling is covered separately by use-case tests. Full business-flow race and whole-batch
 rollback verification remains T22.
 
 ## Build and run

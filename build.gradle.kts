@@ -27,6 +27,7 @@ dependencies {
   implementation(libs.elasticsearch.rest5)
   implementation(libs.spring.boot.starter.flyway)
   implementation(libs.spring.boot.starter.jooq)
+  implementation(libs.spring.boot.starter.kafka)
   implementation(libs.spring.boot.starter.validation)
   implementation(libs.spring.boot.starter.webmvc)
   runtimeOnly(libs.flyway.database.postgresql)
@@ -34,6 +35,7 @@ dependencies {
   runtimeOnly(libs.swagger.ui)
   runtimeOnly(libs.webjars.locator.lite)
   testImplementation(libs.spring.boot.starter.webmvc.test)
+  testImplementation(libs.spring.kafka.test)
   testImplementation(libs.testcontainers.postgresql)
   testRuntimeOnly(libs.junit.platform.launcher)
 

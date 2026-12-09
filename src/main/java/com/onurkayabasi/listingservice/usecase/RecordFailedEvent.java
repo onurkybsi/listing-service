@@ -10,14 +10,11 @@ public final class RecordFailedEvent<T> {
     this.failedEventRepository = failedEventRepository;
   }
 
-  /**
-   * Records the failure and propagates persistence errors. The caller owns transaction completion,
-   * exception classification, retries and acknowledgment after commit.
-   */
   public void execute(Command<T> command) {
     failedEventRepository.insert(
         new FailedEvent<>(command.event(), command.originalTopic(), command.failure().toString()));
   }
 
-  public record Command<T>(T event, String originalTopic, RuntimeException failure) {}
+  /** Original event and topic, with the throwable used only to produce diagnostic text. */
+  public record Command<T>(T event, String originalTopic, Throwable failure) {}
 }

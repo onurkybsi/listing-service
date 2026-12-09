@@ -37,15 +37,15 @@ details, library versions and tuning choices for implementation.
 - **Local setup:** Compose runs the application, PostgreSQL, Kafka, Elasticsearch
   and Debezium/Kafka Connect, using simple single-node services and persistent volumes.
 - **Business rules:** one item per listing; only one active reservation; 15-minute
-  holds; buyer cancellation; completion after Payment Service confirmation for a
-  current unexpired hold; owner edits only while available. Payment processing is
-  external; this service only reacts to confirmations. External identities; no
-  accounts or waiting lists.
+  holds; buyer cancellation; completion for a current unexpired hold, assuming
+  payment is confirmed when `CompleteSale` is triggered; owner edits only while
+  available. Payment processing and the completion trigger are external assumptions;
+  no payment event is consumed. External identities; no accounts or waiting lists.
 - **Reliability:** PostgreSQL owns state. Every listing change and its append-only
   outbox event commit together. Search is eventually consistent.
 - **Event contracts:** compatible changes stay in the same topic; breaking changes
   use a new topic. Store the versioned contract in the outbox's `event_type` for
-  topic routing, and preserve the original topic in dead-letter records and replay.
+  topic routing, and preserve the original topic in failure records and direct retry.
   Events carry no schema version field; listing versions protect against stale updates.
 
 ## 1. Foundation
@@ -75,10 +75,11 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   retries and reservation creation through interfaces; keep state and event atomic.
 - [x] **T09 — Cancel reservations.** Verify the buyer and release the listing without
   affecting another buyer's current hold.
-- [x] **T10 — Complete sales.** Assume a Payment Service topic confirmation triggers
-  the flow with reservation and listing IDs. Verify the current unexpired hold,
+- [x] **T10 — Complete sales.** Assume the flow is triggered with reservation and
+  listing IDs after payment confirmation. Verify the current unexpired hold,
   then atomically mark the reservation completed and listing sold and append its
-  event. No seller identity is required; the topic consumer is deferred to T27.
+  event. No seller identity is required. The trigger is assumed; implementing a
+  payment confirmation consumer is outside scope.
 - [x] **T11 — Expire reservations.** Process a bounded skip-locked batch in one
   transaction without a scheduler. Lock eligible listing and active reservation
   pairs, and recheck expiry with the configured application clock after
@@ -99,9 +100,10 @@ ordering here. Real locking and rollback guarantees are verified during integrat
   and `RecordFailedEvent<T>` with a shared failure repository, backed by PostgreSQL
   in T19/T20 and shown in the ERD. Processing flows propagate every exception;
   the T27 Kafka error handler owns classification, retries and acknowledgment.
-  It invokes failure recording for `PermanentException` and subtypes, allowing
-  acknowledgment only after durable recording succeeds. Recording failures and
-  unknown processing exceptions remain unhandled. Preserve original topic/contract
+  It retries `RetryableException` up to a configurable limit, then records the
+  failure. Permanent and unexpected processing exceptions are recorded immediately.
+  Acknowledgment is allowed only after durable recording succeeds; recording
+  failures prevent acknowledgment. Preserve original topic/contract
   identity. Retry selected failures directly through the shared processing
   operation, returning its outcome or propagating failure to the operator;
   retain the failure record and do not republish to Kafka.
@@ -113,8 +115,8 @@ reuse the application flows rather than duplicating business rules.
 
 - [x] **T17 — Add HTTP adapters.** Expose listing create/read/update, reservation
   create/cancel and separate autocomplete/search endpoints, with caller identity,
-  validation and consistent errors. Sale completion is triggered by payment
-  confirmation consumption in T27.
+  validation and consistent errors. The `CompleteSale` trigger is assumed, with no
+  payment confirmation consumer or completion endpoint required.
   For operations requiring caller identity, read the user UUID from the custom
   `X-User-Id` HTTP header and pass it as the seller or buyer ID to the use case.
   Treat this header as the supplied identity without authentication or an HTTP
@@ -180,8 +182,7 @@ reuse the application flows rather than duplicating business rules.
   disjoint skip-locked expiry batches, omission of concurrently superseded holds and
   whole-batch rollback when a later expiration fails.
 - [x] **T23 — Add Kafka to Compose.** Use single-node KRaft mode, persistent storage,
-  and initialization for `listing-changed.v1` and Connect internal topics. Defer
-  payment and transport dead-letter topics until needed by T27.
+  and initialization for `listing-changed.v1` and Connect internal topics.
 - [x] **T24 — Add Debezium/Kafka Connect.** Automate outbox connector registration,
   route by the stored versioned event contract and key events by listing ID. Verify
   commit-only delivery and restart recovery.
@@ -198,24 +199,33 @@ reuse the application flows rather than duplicating business rules.
   projection arrays without exposing an incomplete indicator, including when
   partial matches are empty. Transport and total search failures
   still propagate.
-- [ ] **T27 — Add Kafka listener adapters.** Delegate listing changes directly to
-  `IndexListingChangedEvent` and Payment Service payment-completion confirmations to
-  `CompleteSale` using reservation and listing IDs. Validate incoming contracts at
-  the entrypoint. Centralize delivery policy in a Kafka error handler, classifying
+- [x] **T27 — Add Kafka listener adapters.** Delegate listing changes directly to
+  `IndexListingChangedEvent`. Consume internally produced `ListingChangedEvent`
+  records directly, assuming valid payloads without duplicate DTO validation.
+  Scope the event deserializer to the listing listener's container factory; do
+  not configure a global default event type. Share the retry/error handler and
+  `FailedEventRecoverer` across listener factories. Recover arbitrary payloads via
+  `RecordFailedEvent<Object>` without requiring a shared event base type. Call
+  recording directly; its single INSERT uses JDBC auto-commit without an explicit
+  transaction wrapper.
+  Persist processing failures only in `failed_event`; no DLT topic is
+  required. Centralize delivery policy in a Kafka error handler, classifying
   underlying application exceptions inside framework delivery wrappers: retry
-  `RetryableException`, invoke `RecordFailedEvent` for `PermanentException`, and
-  leave unknown exceptions unhandled while surfacing them. Acknowledge recovered
-  messages only after durable failure recording; recording failures must prevent
+  `RetryableException` up to a configurable number of retries with a configurable
+  delay, then invoke `RecordFailedEvent` if processing still fails. Record permanent
+  and unexpected processing exceptions immediately, without processing retries.
+  Acknowledge recovered messages only after durable failure recording; recording failures must prevent
   acknowledgment without log-only recovery or limits that silently skip records.
-  Implement polling-aware retry delays, cancellation, durable transport dead-letter
-  publication for malformed messages, and safe offset acknowledgment. Verify
-  crash/rebalance recovery, duplicate/out-of-order delivery, permanent subclasses,
-  failure-recording errors, and confirmations for expired or superseded holds.
-  The payment consumer is assumed by T10 and remains unimplemented until this task.
+  Implement bounded retry delays, cancellation and safe offset acknowledgment.
+  In the Kafka listener integration test, mock indexing and failure recording and
+  verify only event forwarding, configured retry attempts, recording after retry
+  exhaustion and immediate recording of non-retryable exceptions. Use an embedded
+  Kafka broker without a database or exact-offset assertions. The `CompleteSale`
+  trigger remains an assumption; no payment confirmation consumer is required.
 - [ ] **T28 — Wire background and operator adapters.** Add expiration scheduling
   and a direct operator retry endpoint (`POST /failed-events/{id}/retry`).
   Load the selected failure from PostgreSQL by its record ID
-  and validate it using its original
+  and decode it using its original
   contract, dispatch to its typed retry flow and report the processing outcome.
   Expose enough logging to diagnose stalled processing.
 

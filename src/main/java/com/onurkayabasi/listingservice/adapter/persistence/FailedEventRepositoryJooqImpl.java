@@ -12,7 +12,6 @@ import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Appends failures using the caller's transaction; uncertain retries may append another record. */
 @Component
 final class FailedEventRepositoryJooqImpl implements FailedEventRepository {
   private final Clock clock;

@@ -31,6 +31,16 @@ def compose(*args, check=True, **kwargs):
                           capture_output=True, timeout=600, **kwargs)
 
 
+def wait_for_services(*services):
+    # Docker wait also handles jobs that exited before this call; Compose wait can
+    # report no containers when all selected initialization jobs already finished.
+    containers = compose("ps", "--all", "--quiet", *services).stdout.splitlines()
+    assert len(containers) == len(services), (services, containers)
+    result = subprocess.run(["docker", "wait", *containers], env=ENV, text=True,
+                            check=True, capture_output=True, timeout=600)
+    assert result.stdout.splitlines() == ["0"] * len(containers), result.stdout
+
+
 def sql(statement):
     return compose("exec", "-T", "postgres", "psql", "-U", "listing_service",
                    "-d", "listing_service", "-v", "ON_ERROR_STOP=1", "-qAt",
@@ -64,7 +74,7 @@ def eventually(action, predicate, description, timeout=90):
 
 def start():
     compose("up", "-d", "connect-init", "elasticsearch-init")
-    compose("wait", "connect-init", "elasticsearch-init")
+    wait_for_services("connect-init", "elasticsearch-init")
     status = request("/connectors/listing-outbox/status", service="connect")
     assert status["connector"]["state"] == "RUNNING", status
     assert len(status["tasks"]) == 1 and status["tasks"][0]["state"] == "RUNNING", status
@@ -202,7 +212,7 @@ def main():
         # Seed a committed outbox row before the connector's first snapshot.
         compose("up", "-d", "--wait", "postgres")
         compose("up", "-d", "kafka-init", "elasticsearch-init")
-        compose("wait", "kafka-init", "elasticsearch-init")
+        wait_for_services("kafka-init", "elasticsearch-init")
         # Test-only schema setup: normal startup delegates migrations to Spring Boot.
         subprocess.run([
             "docker", "run", "--rm", "--network", f"{PROJECT}_default",

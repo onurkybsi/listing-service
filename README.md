@@ -10,8 +10,9 @@ jOOQ generation and PostgreSQL repository adapters (T20) are implemented.
 Spring transaction wiring (T21), Kafka infrastructure (T23), Debezium outbox
 delivery (T24), and Elasticsearch infrastructure and mapping (T25) are implemented.
 Elasticsearch search and versioned indexing adapters (T26) are implemented.
-Kafka listeners (T27) remain a later task.
-The diagrams describe the target system, including those planned integrations.
+The listing-change Kafka listener and delivery policy (T27) are implemented.
+Expiration scheduling and the operator retry endpoint remain in T28; diagrams
+include those planned integrations.
 
 ## Local PostgreSQL
 
@@ -126,9 +127,8 @@ replication factor remain explicit because environment overrides replace the
 Kafka image's bundled server template. Its separate internal and external
 listeners advertise addresses reachable from Compose and the host respectively.
 [Topic initialization](infrastructure/kafka/init-topics.sh)
-creates only the application topic `listing-changed.v1`, with three partitions,
-one replica and seven-day retention. Payment and transport dead-letter topic
-initialization is deferred until the Kafka adapters need them in T27. Connect's
+creates the application topic `listing-changed.v1`, with three partitions, one
+replica and seven-day retention. Connect's
 `connect-configs`, `connect-offsets` and `connect-status` topics use compaction,
 one partition and one replica. Single-node storage survives container recreation
 but offers no node redundancy.
@@ -181,7 +181,8 @@ run snapshots existing committed outbox rows, then streams WAL using `pgoutput`.
 Only committed inserts reach Kafka; rolled-back transactions do not. The connector
 retains its replication slot on shutdown and resumes from Kafka-backed offsets
 after restart. Delivery is at least once: a crash can replay an event, so T26 rejects
-duplicate and out-of-order listing versions; T27 will delegate delivery. Unexpected updates
+duplicate and out-of-order listing versions; the Kafka listener delegates delivery
+to that operation. Unexpected updates
 to the append-only outbox stop the connector rather than silently skipping them.
 No connector-level error tolerance or automatic dead-letter recovery is enabled.
 Keep the outbox and slot until consumers and recovery requirements allow a future
@@ -217,7 +218,8 @@ Run the repeatable infrastructure check with Docker and Python 3 available:
 python3 scripts/verify-infrastructure.py
 ```
 
-The script uses a unique Compose project and temporary host ports, applies the
+The script uses a unique Compose project and temporary host ports, waits for
+initialization jobs by container ID so already-finished jobs are checked, applies the
 production migrations using a disposable Flyway CLI `11.15.0` container as
 test-only setup, verifies an initial outbox snapshot, uncommitted/committed
 and rolled-back delivery, listing-key/full-JSON routing, topic creation, and
@@ -267,7 +269,7 @@ Run `./gradlew elasticsearchTest` with Docker to verify production mappings,
 prefix/fuzzy behavior, relevance ordering, availability filtering and
 versioned updates with duplicate/out-of-order delivery against an isolated
 Elasticsearch 9.6.0 container. `./gradlew test` covers failure classification,
-partial-result handling and use-case warning logs. Kafka-to-index delivery remains T27.
+partial-result handling and use-case warning logs. The Kafka listener connects delivery to this indexing adapter.
 
 ## Database migrations
 
@@ -364,8 +366,8 @@ and event type `listing-changed.v1`. The listing version remains in the event
 payload for indexing. Failure inserts
 generate a separate UUID and application-clock creation time, serialize the complete
 generic event and preserve its original topic and diagnostic. The adapter uses the
-caller's transaction, or JDBC auto-commit when no transaction is active. The caller
-owns commit and rollback; an uncertain retry can append another record for the
+caller's transaction, or JDBC auto-commit when no transaction is active. A caller
+with an explicit transaction owns its commit and rollback; an uncertain retry can append another record for the
 same event.
 
 Run the PostgreSQL repository tests with Docker available:
@@ -442,10 +444,10 @@ by T20, the transaction adapter by T21 and the search adapter by T26. The flow a
 tests use mocks, while repository tests use isolated PostgreSQL instances.
 The expiration use case does not run automatically; scheduling remains T28.
 
-Domain records assume semantically valid input; entrypoints validate DTOs with
-Jakarta Bean Validation before conversion, without repeating validation in the
-records. HTTP adapters validate inputs before invoking use cases; Kafka adapters
-remain later tasks. Listing, search projection and event payload `price` values use the currency's minor unit (for
+Domain records assume semantically valid input. HTTP entrypoints validate DTOs
+with Jakarta Bean Validation before conversion, without repeating validation in
+the records. The Kafka listener trusts events produced by the listing outbox and
+deserializes them directly into `ListingChangedEvent`. Listing, search projection and event payload `price` values use the currency's minor unit (for
 example cents for EUR or yen for JPY).
 
 Swagger UI is served at `/swagger-ui.html`; the static API contract is available
@@ -475,7 +477,8 @@ HTTP endpoints use JSON and delegate to the existing use cases:
 Writes take the seller or buyer UUID from `X-User-Id`. This header is trusted as
 supplied; there is no authentication or HTTP authorization layer. Existing use-case
 seller-ownership and reservation-buyer checks still apply. Read and search requests
-require no identity. Payment confirmation remains a Kafka entrypoint in T27.
+require no identity. The `CompleteSale` trigger is assumed; no payment confirmation
+consumer or completion endpoint is required.
 
 Create and update bodies contain `title` (nonblank, at most 200 characters),
 `description` (nonblank, at most 10,000 characters), `price` (required nonnegative
@@ -526,19 +529,19 @@ factories copy the minor-unit price and currency without conversion or rounding.
 
 Compatible event contract changes stay in the same Kafka topic. Breaking changes
 use a new topic, for example `listing-changed.v2`. The outbox's `event_type` retains
-the versioned contract used for topic routing. Dead-letter records and direct retry must
+the versioned contract used for topic routing. Failure records and direct retry must
 preserve the original topic to identify the contract. The event has no schema
 version field; the payload's `version` tracks listing revisions for stale-update
 protection.
 
 `IndexListingChangedEvent.execute(Command)` is the shared indexing operation for
-consumption and direct operator retry. It maps a validated event's full payload to
+consumption and direct operator retry. It maps the event's full payload to
 `ListingSearchProjection` and calls `ListingSearchRepository.apply` once using the
 listing ID and version. Reserved and sold snapshots prevent stale available events
 from restoring availability. The operation returns `IndexingResult.Applied` or
 `IndexingResult.DuplicateOrOlder` and propagates every failure.
 
-The Kafka listener in T27 will call `IndexListingChangedEvent` directly, treating
+The Kafka listener calls `IndexListingChangedEvent` directly, treating
 both indexing results as successful consumption. The direct operator retry flow
 returns the same actual outcome to its caller. The repository atomically creates
 the document or replaces it only with a strictly newer listing version, verifying
@@ -549,7 +552,8 @@ failures safe to retry, and `PermanentException` for failures requiring correcti
 `ConflictException`, `ForbiddenException`, `NotFoundException` and
 `UnprocessableContentException` extend `PermanentException`. Specific adapter
 exceptions can extend either base according to retryability; unclassified runtime
-exceptions continue to propagate without being treated as handled.
+exceptions propagate from the processing flow and are recorded immediately by
+the Kafka error handler.
 
 The repository adapter classifies temporary failures, including timeouts with
 uncertain write outcomes, as `RetryableException`, and failures requiring
@@ -557,20 +561,62 @@ correction as `PermanentException` or a subtype. `IndexListingChangedEvent`
 propagates every exception unchanged. No application retry loop, backoff port,
 waiting or consumption wrapper is implemented.
 
-The T27 Kafka adapter's centralized error handler will unwrap framework delivery
-exceptions and classify the underlying application failure. It will own delivery policy:
-retry `RetryableException` through Kafka infrastructure, record `PermanentException`
-through `RecordFailedEvent<T>`, and leave unknown exceptions unhandled while
-surfacing them. The listener does not directly write to the failure repository.
-Retry scheduling must maintain consumer polling, support cancellation and keep
-failed and subsequent partition offsets uncommitted during incomplete processing.
-There must be no log-only recovery that silently skips an unrecorded event.
+`ListingChangedListener` consumes `ListingChangedEvent` records from
+`listing-changed.v1` in the `listing-service` consumer group. Spring Kafka's JSON
+deserializer is configured in `listingChangedKafkaListenerContainerFactory`, which
+the listing listener selects explicitly. It targets `ListingChangedEvent` and
+ignores type headers only for that listener. Shared Kafka properties contain no
+default event type; another listener can use its own factory and event type. The
+shared `kafkaErrorHandler` bean supplies the same retry and recovery policy to
+listener factories. The events come from this service's outbox, so the listener
+assumes valid payloads and delegates
+to `IndexListingChangedEvent` without another DTO or validation layer. There is no
+payment event consumer.
 
-`RecordFailedEvent<T>.execute(Command<T>)` accepts a validated event, its original
-topic and the runtime failure selected by the caller's policy. It builds
+The Kafka error handler uses one simple policy:
+
+- `RetryableException`: retry up to `kafka.max-retries` times, waiting
+  `kafka.retry-delay-ms` between attempts. If all attempts fail, persist
+  the event and failure in `failed_event`.
+- Permanent and unexpected processing exceptions: persist to `failed_event`
+  immediately, without retrying the processing operation.
+
+The defaults are **3 retries** with **1000 ms** between them: one initial attempt
+plus up to three additional attempts. Setting `kafka.max-retries=0`
+disables retries. Spring Kafka classifies underlying exceptions inside listener
+wrappers, including subclasses of `RetryableException`. Retry delays block the
+consumer thread between polls; stopping the container interrupts the delay.
+
+`FailedEventRecoverer` is shared across listeners. It passes `record.value()` and
+the original topic to `RecordFailedEvent<Object>` without a payload cast or an
+`Event` base type. It passes the underlying `Throwable` unchanged, including checked
+exceptions, without wrapping it just for diagnostic recording. Recovery does not
+read any event-specific fields; the original topic identifies the contract for
+later retries. Listener factories reuse the
+same `kafkaErrorHandler` bean while retaining their own deserializers.
+
+The recoverer calls `RecordFailedEvent` directly, without `TransactionalExecutor`.
+Recording performs one INSERT, committed by JDBC auto-commit before returning.
+Kafka considers recovery complete only after that call succeeds.
+If failure persistence fails, the offset stays uncommitted and recovery is attempted
+again; processing retries do not restart after a recovery failure.
+
+Spring Kafka disables Kafka consumer auto-commit by default. Offset commits use
+the container's default synchronous `BATCH` mode:
+only successful indexing or completed durable recovery allows its offset to
+advance. Failed and subsequent records in a partition remain uncommitted during
+incomplete processing. Restart or rebalance can redeliver uncommitted work;
+versioned indexing tolerates duplicates and stale snapshots. A crash after a
+failure insert but before offset commit can produce another failure record.
+`spring.kafka.bootstrap-servers` defaults to `localhost:${KAFKA_PORT:9092}`; override
+it for another broker. The listing listener starts with the application. Delivery
+policy lives entirely in the Kafka entrypoint.
+
+`RecordFailedEvent<T>.execute(Command<T>)` accepts an event, its original
+topic and the `Throwable` selected by the caller's policy. It builds
 `FailedEvent<T>` and calls `FailedEventRepository.insert` once, propagating every
 persistence failure. It does not classify exceptions, retry or acknowledge
-messages. The generic envelope and repository support other validated event types
+messages. The generic envelope and repository support other application event types
 as well as listing changes. Only after durable recording succeeds may the Kafka
 error handler treat recovery as complete and allow acknowledgment. Failure to
 record, including another `PermanentException`, must leave the message unhandled.
@@ -582,8 +628,8 @@ and have no `updated_at`. The record ID identifies the operator retry target
 independently of event identity. No listing foreign key is required because
 failures can concern other event types and external services. The original topic
 identifies the serialization contract and must be preserved during storage and
-decoding. Malformed incoming messages that cannot be decoded into an application
-event use a separate Kafka transport dead-letter destination in T27.
+decoding. Exhausted retryable failures, permanent failures and unexpected
+processing failures are all persisted in `failed_event`.
 
 Repeated recording after uncertain durability or a crash must be safe.
 `RecordFailedEvent` delegates insertion without creating a transaction. The caller
@@ -600,12 +646,12 @@ cannot appear successful through failure recording.
 
 Direct retry performs one attempt, retains the original failure record and does
 not publish to Kafka, schedule retries, or acknowledge consumer offsets. There is
-no automatic dead-letter replay loop. An operator must correct the cause and
+no automatic failure replay loop. An operator must correct the cause and
 explicitly request another attempt. Repeated and concurrent listing retries are
 protected by listing versions; other event handlers need their own idempotency.
 
 The T28 operator adapter will expose `POST /failed-events/{id}/retry`, load the
-selected record, validate and decode it using its original contract, and route it
+selected record, decode it using its original contract, and route it
 to the corresponding typed retry flow. It will report the processing outcome or
 map exceptions to protocol errors. A request timeout leaves the outcome uncertain;
 another explicit attempt must be safe. HTTP operator authorization, endpoint wiring
@@ -614,9 +660,18 @@ and admission limits remain in T28, following the flow-first task plan.
 Tests verify full snapshot mapping and failure propagation, actual indexing and
 direct retry outcomes, generic event/result types, original topic preservation,
 failure diagnostics, persistence error propagation and explicit repeated attempts.
-Kafka delivery classification, retry/redelivery, recovery failure and acknowledgment
-checks remain T27, alongside malformed-message dead-letter publication. Elasticsearch
-version enforcement is implemented in T26; PostgreSQL failure persistence is implemented in T20.
+`KafkaIntegrationTest` provides Kafka client configuration and JSON publication for
+listener tests. `ListingChangedListenerIntegrationTest` uses an embedded broker and
+mocked `IndexListingChangedEvent` and `RecordFailedEvent` use cases. It verifies
+only event forwarding, configured retries, recording after retries are exhausted,
+and immediate recording of non-retryable failures. It does not use a database or
+assert Kafka offsets. Run it with:
+
+```sh
+./gradlew test --tests '*ListingChangedListenerIntegrationTest'
+```
+
+Elasticsearch version enforcement is verified separately by `elasticsearchTest`.
 
 Application flows use `TransactionalExecutor.execute` to keep repository changes and
 outbox inserts in one atomic operation. Its synchronous callback runs once; its
@@ -643,7 +698,8 @@ time read. Prices and currencies pass through unchanged. Any failure propagates 
 the transaction boundary; the result is returned only after successful commit.
 `ListingChangedEvent.toOutboxEntry()` supplies `listing-changed.v1` as the event contract for routing.
 These ports and the use case live under `com.onurkayabasi.listingservice` and reuse
-the existing domain and transaction types. The Kafka adapter remains T27; the search adapter is implemented in T26.
+the existing domain and transaction types. The Kafka listener delegates listing events to the indexing use case; the search
+adapter implements versioned Elasticsearch indexing.
 
 `ReadListing.execute(Command)` retrieves the authoritative listing through
 `ListingRepository.findBy(id)`, including reserved or sold listings. Missing
@@ -753,18 +809,17 @@ Other source statuses raise `IllegalStateException`. The cancellation flow check
 buyer authorization and expiry before calling this method, and persists the new
 snapshot together with the released listing and event.
 
-`CompleteSale.execute(Command)` is assumed to be triggered by consumption of a
-Payment Service topic confirming completed payment for a reservation. The command
-contains only reservation and listing IDs; it carries no seller identity and the
-flow performs no seller authorization check. The future consumer supplies a
-validated confirmation; payment processing remains external. The consumer and
-its transport behavior are deferred to T27 and are not implemented here.
+`CompleteSale.execute(Command)` is assumed to be triggered after payment is
+confirmed for a reservation. The command contains only reservation and listing
+IDs; it carries no seller identity and the flow performs no seller authorization
+check. Payment processing and the completion trigger are external assumptions.
+No payment confirmation event consumer is required, including in T27.
 
 In one transaction, the flow locks the listing, requires `RESERVED` status, reads
 its current `ACTIVE` hold through `ReservationRepository.findActiveBy(listingId)`,
-and checks the confirmed reservation ID. Only then does it read the application
+and checks the supplied reservation ID. Only then does it read the application
 clock and require the hold to be strictly unexpired. Missing listings raise
-`NotFoundException`; stale payment confirmations, unreserved listings and expired
+`NotFoundException`; stale reservation IDs, unreserved listings and expired
 holds raise `ConflictException`. A reserved listing without an active hold raises
 `IllegalStateException`. Stale IDs and unreserved listings perform no writes.
 
@@ -776,7 +831,7 @@ other listing fields and original hold times and identities are preserved. The
 flow updates the reservation and listing, then inserts the listing snapshot event,
 all in the same transaction. Both updated timestamps and event occurrence time
 share the post-lock time. The result contains the completed reservation after
-commit. For a matching payment confirmation processed at or after expiry, the
+commit. For a matching completion trigger processed at or after expiry, the
 hold is instead expired and released. The transaction callback returns `null`
 for that outcome,
 and `ConflictException` is raised only after cleanup commits. This prevents a

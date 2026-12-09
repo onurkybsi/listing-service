@@ -13,6 +13,7 @@ import com.onurkayabasi.listingservice.dto.FailedEvent;
 import com.onurkayabasi.listingservice.exception.PermanentException;
 import com.onurkayabasi.listingservice.exception.RetryableException;
 import com.onurkayabasi.listingservice.port.FailedEventRepository;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.UUID;
@@ -45,6 +46,21 @@ final class RecordFailedEventTest {
     var expected = new FailedEvent<>(event, topic, failure.toString());
     verify(failedEventRepository).insert(expected);
     verifyNoMoreInteractions(failedEventRepository);
+  }
+
+  @ParameterizedTest
+  @MethodSource("diagnosticFailures")
+  void should_PreserveOriginalDiagnostic_When_FailureIsCheckedExceptionOrError(Throwable failure) {
+    // given
+    var command =
+        new RecordFailedEvent.Command<Object>("Original event", "another-event.v1", failure);
+
+    // when
+    underTest.execute(command);
+
+    // then
+    var expected = new FailedEvent<>("Original event", "another-event.v1", failure.toString());
+    verify(failedEventRepository).insert(expected);
   }
 
   @ParameterizedTest
@@ -84,6 +100,10 @@ final class RecordFailedEventTest {
         Arguments.of(event, "listing-changed.v1"),
         Arguments.of(event, "listing-changed.v2"),
         Arguments.of("Another event type", "another-event.v1"));
+  }
+
+  private static Stream<Throwable> diagnosticFailures() {
+    return Stream.of(new IOException("checked failure"), new AssertionError("error diagnostic"));
   }
 
   private static Stream<RuntimeException> recordingFailures() {

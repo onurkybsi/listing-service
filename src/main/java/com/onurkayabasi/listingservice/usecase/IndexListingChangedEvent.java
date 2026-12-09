@@ -30,6 +30,9 @@ public final class IndexListingChangedEvent {
     return listingSearchRepository.apply(listing, payload.version());
   }
 
-  /** Event validated using its original topic's contract by the entrypoint. */
+  /**
+   * Internally produced listing event, deserialized by the Kafka entrypoint or supplied for direct
+   * retry.
+   */
   public record Command(ListingChangedEvent event) {}
 }

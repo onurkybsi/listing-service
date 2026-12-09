@@ -1,6 +1,7 @@
 package com.onurkayabasi.listingservice.usecase;
 
 import com.onurkayabasi.listingservice.TransactionalExecutor;
+import com.onurkayabasi.listingservice.port.FailedEventRepository;
 import com.onurkayabasi.listingservice.port.ListingRepository;
 import com.onurkayabasi.listingservice.port.ListingSearchRepository;
 import com.onurkayabasi.listingservice.port.OutboxRepository;
@@ -52,6 +53,16 @@ final class UseCaseConfiguration {
       Clock clock,
       TransactionalExecutor transactions) {
     return new ExpireReservations(listings, outbox, reservations, clock, transactions);
+  }
+
+  @Bean
+  static IndexListingChangedEvent indexListingChangedEvent(ListingSearchRepository search) {
+    return new IndexListingChangedEvent(search);
+  }
+
+  @Bean
+  static RecordFailedEvent<Object> recordFailedEvent(FailedEventRepository failures) {
+    return new RecordFailedEvent<>(failures);
   }
 
   @Bean

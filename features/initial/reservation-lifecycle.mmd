@@ -1,10 +1,8 @@
 sequenceDiagram
   actor Caller
-  participant Payment as Payment Service
-  participant Topic as Payment completion topic
+  participant Trigger as Assumed completion trigger
   box Listing service
     participant API as Listing API
-    participant Consumer as Payment confirmation consumer (planned)
     participant CS as CompleteSale
     participant W as Expiration worker
   end
@@ -31,30 +29,27 @@ sequenceDiagram
     API->>DB: Increment listing version and insert outbox event
     API->>DB: Commit
     API-->>Caller: Cancelled
-  else Payment Service confirms completed payment
-    Payment->>Topic: Publish confirmation with reservation ID and listing ID
-    Topic-->>Consumer: Deliver payment completion confirmation (assumed)
-    Note over Consumer,CS: Consumer is not implemented here and will be added in T27
-    Consumer->>CS: Execute Command(reservationId, listingId)
-    Note over Consumer,CS: Validated payment confirmation is assumed, no seller identity is supplied
+  else Sale completion is triggered (assumed)
+    Trigger->>CS: Execute Command(reservationId, listingId)
+    Note over Trigger,CS: Payment is assumed confirmed; no payment event consumer is required and no seller identity is supplied
     CS->>DB: Begin and lock listing via ListingRepository.findByForUpdate
     CS->>CS: Require RESERVED status
     Note over CS,DB: Missing listing raises NotFoundException, unreserved listing raises ConflictException
     CS->>DB: Read current ACTIVE hold via ReservationRepository.findActiveBy(listingId)
-    CS->>CS: Verify confirmed reservation ID matches current hold
-    Note over CS,DB: Missing hold raises IllegalStateException, stale confirmation raises ConflictException
+    CS->>CS: Verify supplied reservation ID matches current hold
+    Note over CS,DB: Missing hold raises IllegalStateException, stale reservation ID raises ConflictException
     CS->>CS: Read Clock.instant after locking and match check
     alt Current hold is unexpired
       CS->>DB: ReservationRepository.update COMPLETED and ListingRepository.update SOLD
       Note over CS,DB: Reservation.complete(now) preserves hold times and identities, Listing.sell(now) increments version
       CS->>DB: Insert listing snapshot outbox event
       CS->>DB: Commit
-      CS-->>Consumer: Completed reservation
+      CS-->>Trigger: Completed reservation
     else Current hold has expired
       CS->>DB: ReservationExpiration marks hold EXPIRED and listing AVAILABLE
       CS->>DB: Increment listing version and insert release outbox event
       CS->>DB: Commit expiry cleanup
-      CS-->>Consumer: Raise ConflictException after commit
+      CS-->>Trigger: Raise ConflictException after commit
     end
   else Authorized buyer cancellation reaches expiry
     Caller->>API: Cancel a targeted hold
@@ -88,6 +83,6 @@ sequenceDiagram
     end
   end
 
-  Note over CS,DB: Payment confirmations processed at or after expires_at cannot complete a sale
+  Note over CS,DB: Completion triggers processed at or after expires_at cannot complete a sale
   Note over API,DB: A delayed worker does not extend the hold
   Note over DB: Committed outbox events follow Debezium and Kafka to the service consumer

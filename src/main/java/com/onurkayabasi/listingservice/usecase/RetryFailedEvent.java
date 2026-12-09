@@ -24,7 +24,7 @@ public final class RetryFailedEvent<T, R> {
     return new Result<>(eventProcessor.apply(failure.originalTopic(), failure.event()));
   }
 
-  /** Record decoded and validated against its original topic by the operator entrypoint. */
+  /** Record decoded according to its original topic by the operator entrypoint. */
   public record Command<T>(FailedEvent<T> failure) {}
 
   /** Actual processing outcome, such as applied or already superseded for listing events. */

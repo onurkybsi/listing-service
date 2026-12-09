@@ -88,7 +88,7 @@ public final class CompleteSale {
     return reservation;
   }
 
-  /** Confirmed-payment reference supplied by the future topic consumer. */
+  /** Reservation and listing references supplied by the assumed completion trigger. */
   public record Command(UUID reservationId, UUID listingId) {}
 
   public record Result(Reservation reservation) {}

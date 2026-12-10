@@ -51,6 +51,16 @@ record ListingApi(RestClient restClient) {
         .toEntity(String.class);
   }
 
+  ResponseEntity<String> cancel(UUID listingId, UUID reservationId, UUID buyerId) {
+    return restClient
+        .delete()
+        .uri("/listings/{id}/reservations/{reservationId}", listingId, reservationId)
+        .header("X-User-Id", buyerId.toString())
+        .retrieve()
+        .onStatus(status -> status.value() == 409, (request, httpResponse) -> {})
+        .toEntity(String.class);
+  }
+
   ResponseEntity<ListingSearchProjection[]> search(String endpoint, String query) {
     return restClient
         .get()

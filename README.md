@@ -474,7 +474,7 @@ rollback verification remains T22.
 
 ## End-to-end tests
 
-Run the listing write-and-sync and critical concurrent-reservation E2E tests with Docker available:
+Run the listing write-and-sync, concurrent-reservation and cancellation E2E tests with Docker available:
 
 ```sh
 ./gradlew e2eTest
@@ -490,9 +490,10 @@ and autocomplete APIs.
 Scenario-specific assertions remain in the test, while package-private helpers in
 `src/e2eTest/java` share listing HTTP calls (`ListingApi`), outbox
 snapshot/history assertions (`ListingOutboxAssertions`), and search polling
-(`ListingSearchAssertions`) with `ConcurrentReservationsTest`. `ListingApi` creates
+(`ListingSearchAssertions`) with `ConcurrentReservationsTest` and
+`ReservationCancellationTest`. `ListingApi` creates
 one HTTP client per test from the random server port with a 30-second read timeout;
-`ListingApi` owns all HTTP calls for creating, reading, updating, reserving and
+`ListingApi` owns all HTTP calls for creating, reading, updating, reserving, cancelling and
 searching listings. `ListingSearchAssertions` uses it for search and autocomplete
 requests while retaining polling and response assertions. It uses the real outbox,
 CDC and Kafka consumer flow without mocks,
@@ -500,7 +501,7 @@ direct Kafka publication or a forced Elasticsearch refresh. The update test firs
 waits for the initial projection, then verifies changed fields at version 2 and both
 outbox snapshots. Search assertions allow other tests' listings in the shared index;
 database assertions select the listing ID and outbox snapshot version. Failure
-scenarios are not covered by these tests.
+scenarios are not covered by the listing write-and-sync tests.
 
 `ConcurrentReservationsTest` adds three reservation scenarios against the same kinds
 of real dependencies: ten buyers competing for an available listing, a successful
@@ -528,6 +529,21 @@ Run only these three scenarios with:
 
 ```sh
 ./gradlew e2eTest --tests '*ConcurrentReservationsTest'
+```
+
+`ReservationCancellationTest` covers buyer cancellation before expiry and exactly
+at expiry before scheduled cleanup. Both tests create and reserve a listing through
+HTTP and wait for its reserved state in Elasticsearch before cancelling. Successful
+cancellation returns HTTP 200 and persists a `CANCELLED` reservation. Cancellation
+at expiry returns HTTP 409 with problem details while committing an `EXPIRED`
+reservation. Both cases verify the persisted reservation, the released `AVAILABLE`
+listing through the read API, the complete outbox history, and eventual availability
+through search and autocomplete. The adjustable clock avoids waiting for expiry,
+and scheduled expiration is disabled so the cancellation request performs cleanup.
+Run only these two scenarios with:
+
+```sh
+./gradlew e2eTest --tests '*ReservationCancellationTest'
 ```
 
 The infrastructure annotations and data fixtures live in `src/testFixtures/java`

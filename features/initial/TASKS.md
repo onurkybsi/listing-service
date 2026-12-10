@@ -37,8 +37,8 @@ details, library versions and tuning choices for implementation.
 - **Local setup:** Compose runs the application, PostgreSQL, Kafka, Elasticsearch
   and Debezium/Kafka Connect, using simple single-node services and persistent volumes.
 - **Business rules:** one item per listing; only one active reservation; 15-minute
-  holds; buyer cancellation; completion for a current unexpired hold, assuming
-  payment is confirmed when `CompleteSale` is triggered; owner edits only while
+  holds; buyer cancellation; completion for a current active hold even after its
+  deadline, assuming payment is confirmed when `CompleteSale` is triggered; owner edits only while
   available. Payment processing and the completion trigger are external assumptions;
   no payment event is consumed. External identities; no accounts or waiting lists.
 - **Reliability:** PostgreSQL owns state. Every listing change and its append-only
@@ -76,16 +76,17 @@ ordering here. Real locking and rollback guarantees are verified during integrat
 - [x] **T09 — Cancel reservations.** Verify the buyer and release the listing without
   affecting another buyer's current hold.
 - [x] **T10 — Complete sales.** Assume the flow is triggered with reservation and
-  listing IDs after payment confirmation. Verify the current unexpired hold,
-  then atomically mark the reservation completed and listing sold and append its
+  listing IDs after payment confirmation. Verify the current active hold regardless
+  of its expiry deadline, then atomically mark the reservation completed and listing sold and append its
   event. No seller identity is required. The trigger is assumed; implementing a
   payment confirmation consumer is outside scope.
 - [x] **T11 — Expire reservations.** Process a bounded skip-locked batch in one
   transaction without a scheduler. Lock eligible listing and active reservation
   pairs, and recheck expiry with the configured application clock after
   locking. Reuse expiry writes in incoming operations so delayed cleanup cannot
-  block availability. Cancellation and completion report expiry after cleanup
-  commits. Batch failures roll back all changes; real guarantees are tested in T22.
+  block availability. Cancellation reports expiry after cleanup commits. Completion
+  succeeds while the matching hold remains active, even after its deadline. Batch
+  failures roll back all changes; real guarantees are tested in T22.
 - [x] **T12 — Implement autocomplete.** Accept validated, bounded requests; ask a
   search repository interface for available listings matching title prefixes,
   without typo correction. Controller validation is deferred to T17.

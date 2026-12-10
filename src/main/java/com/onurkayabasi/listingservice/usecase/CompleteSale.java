@@ -15,13 +15,11 @@ import com.onurkayabasi.listingservice.port.OutboxRepository;
 import com.onurkayabasi.listingservice.port.ReservationRepository;
 import java.time.Clock;
 import java.util.UUID;
-import org.jspecify.annotations.Nullable;
 
 public final class CompleteSale {
   private final Clock clock;
   private final ListingRepository listingRepository;
   private final OutboxRepository outboxRepository;
-  private final ReservationExpiration reservationExpiration;
   private final ReservationRepository reservationRepository;
   private final TransactionalExecutor transactionalExecutor;
 
@@ -33,60 +31,52 @@ public final class CompleteSale {
       TransactionalExecutor transactionalExecutor) {
     this.listingRepository = listingRepository;
     this.outboxRepository = outboxRepository;
-    this.reservationExpiration =
-        new ReservationExpiration(listingRepository, outboxRepository, reservationRepository);
     this.reservationRepository = reservationRepository;
     this.clock = clock;
     this.transactionalExecutor = transactionalExecutor;
   }
 
-  /** Expiry cleanup commits before an expiry conflict is raised. */
   public Result execute(Command command) {
-    @Nullable Result result =
-        transactionalExecutor.execute(() -> {
-          var listing = lockReservedListing(command);
-          var reservation = findReservation(command, listing);
-          var now = clock.instant().atOffset(UTC);
-          if (reservationExpiration.expireIfNecessary(listing, reservation, now)) {
-            return null;
-          }
-          var sold = listing.sell(now);
-          var completed = reservation.complete(now);
-          reservationRepository.update(completed);
-          listingRepository.update(sold);
-          outboxRepository.insert(ListingChangedEvent.from(randomUUID(), sold).toOutboxEntry());
-          return new Result(completed);
-        });
-    // Reject only after expiry writes commit; throwing inside the callback would roll them back.
-    if (result == null) {
-      throw new ConflictException("Reservation has expired: " + command.reservationId());
-    }
-    return result;
+    return transactionalExecutor.execute(() -> {
+      var listing = lockListing(command);
+      ensureReserved(listing);
+      var reservation = findReservation(listing);
+      ensureReservedListing(command, reservation);
+      var now = clock.instant().atOffset(UTC);
+      var sold = listing.sell(now);
+      var completed = reservation.complete(now);
+      reservationRepository.update(completed);
+      listingRepository.update(sold);
+      outboxRepository.insert(ListingChangedEvent.from(randomUUID(), sold).toOutboxEntry());
+      return new Result(completed);
+    });
   }
 
-  private Listing lockReservedListing(Command command) {
-    var listing =
-        listingRepository
-            .findByForUpdate(command.listingId())
-            .orElseThrow(() -> new NotFoundException("Listing not found: " + command.listingId()));
+  private Listing lockListing(Command command) {
+    return listingRepository
+        .findByForUpdate(command.listingId())
+        .orElseThrow(() -> new NotFoundException("Listing not found: " + command.listingId()));
+  }
+
+  private Reservation findReservation(Listing listing) {
+    return reservationRepository
+        .findActiveBy(listing.id())
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "Reserved listing has no active reservation: " + listing.id()));
+  }
+
+  private static void ensureReserved(Listing listing) {
     if (listing.status() != ListingStatus.RESERVED) {
       throw new ConflictException("Listing is not reserved: " + listing.id());
     }
-    return listing;
   }
 
-  private Reservation findReservation(Command command, Listing listing) {
-    var reservation =
-        reservationRepository
-            .findActiveBy(listing.id())
-            .orElseThrow(() ->
-                new IllegalStateException(
-                    "Reserved listing has no active reservation: " + listing.id()));
+  private void ensureReservedListing(Command command, Reservation reservation) {
     if (!reservation.id().equals(command.reservationId())) {
       throw new ConflictException(
           "Reservation does not match the active reservation: " + command.reservationId());
     }
-    return reservation;
   }
 
   public record Command(UUID reservationId, UUID listingId) {}

@@ -47,7 +47,7 @@ public final class CancelReservation {
           var listing = lockListing(command);
           ensureReserved(listing);
           var reservation = findReservation(listing);
-          ensureListingReservedByBuyer(command, reservation);
+          ensureReservedListingByBuyer(command, reservation);
           var now = clock.instant().atOffset(UTC);
           if (reservationExpiration.expireIfNecessary(listing, reservation, now)) {
             return null;
@@ -85,7 +85,7 @@ public final class CancelReservation {
     }
   }
 
-  private void ensureListingReservedByBuyer(Command command, Reservation reservation) {
+  private void ensureReservedListingByBuyer(Command command, Reservation reservation) {
     if (!reservation.id().equals(command.reservationId())) {
       throw new ConflictException(
           "Reservation does not match the active reservation: " + command.reservationId());

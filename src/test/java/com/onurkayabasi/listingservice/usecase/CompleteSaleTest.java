@@ -49,35 +49,30 @@ final class CompleteSaleTest {
   private static final OffsetDateTime TIMESTAMP = OffsetDateTime.parse("2026-12-07T12:00:00Z");
 
   @Mock private Clock clock;
-  private boolean committed;
-  @InjectMocks private CompleteSale completeSale;
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
   @Mock private ReservationRepository reservationRepository;
   @Mock private TransactionalExecutor transactionalExecutor;
+  @InjectMocks private CompleteSale underTest;
 
   @BeforeEach
   void setUp() {
     when(transactionalExecutor.execute(any()))
-        .thenAnswer(invocation -> {
-          var result = invocation.<Supplier<?>>getArgument(0).get();
-          committed = true;
-          return result;
-        });
+        .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(0).get());
   }
 
   @ParameterizedTest
-  @ValueSource(longs = {600_000_000_000L, 1L})
-  void should_CompleteReservationAndSellListingAtomically_When_PaymentIsConfirmedBeforeExpiry(
-      long nanosBeforeExpiry) {
+  @ValueSource(longs = {-600_000_000_000L, -1L, 0L, 1L, 600_000_000_000L})
+  void should_CompleteReservationAndSellListingAtomically_When_ReservationIsActive(
+      long nanosAfterExpiry) {
     // given
     var command = command();
-    var now = reservation().expiresAt().minusNanos(nanosBeforeExpiry);
+    var now = reservation().expiresAt().plusNanos(nanosAfterExpiry);
     stubCurrentReservation();
     when(clock.instant()).thenReturn(now.toInstant());
 
     // when
-    var actual = completeSale.execute(command);
+    var actual = underTest.execute(command);
 
     // then
     var expected =
@@ -139,7 +134,7 @@ final class CompleteSaleTest {
     when(listingRepository.findByForUpdate(any())).thenReturn(Optional.empty());
 
     // when
-    var actual = catchThrowable(() -> completeSale.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual)
@@ -160,7 +155,7 @@ final class CompleteSaleTest {
     when(listingRepository.findByForUpdate(any())).thenReturn(Optional.of(listing(status)));
 
     // when
-    var actual = catchThrowable(() -> completeSale.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual)
@@ -180,7 +175,7 @@ final class CompleteSaleTest {
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.empty());
 
     // when
-    var actual = catchThrowable(() -> completeSale.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual)
@@ -191,13 +186,13 @@ final class CompleteSaleTest {
   }
 
   @Test
-  void should_PreserveCurrentReservation_When_PaymentConfirmationTargetsAnOlderReservation() {
+  void should_PreserveCurrentReservation_When_CompletionTargetsAnOlderReservation() {
     // given
     var command = new CompleteSale.Command(OTHER_RESERVATION_ID, LISTING_ID);
     stubCurrentReservation();
 
     // when
-    var actual = catchThrowable(() -> completeSale.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual)
@@ -205,71 +200,6 @@ final class CompleteSaleTest {
         .hasMessage("Reservation does not match the active reservation: " + OTHER_RESERVATION_ID);
     verifyCurrentReservationRead();
     verifyNoInteractions(clock, outboxRepository);
-  }
-
-  @ParameterizedTest
-  @ValueSource(longs = {0, 1})
-  void should_RejectCompletionAfterExpiryCommits_When_ReservationHasExpired(long nanosAfterExpiry) {
-    // given
-    var command = command();
-    var reservation = reservation();
-    var now = reservation.expiresAt().plusNanos(nanosAfterExpiry);
-    stubCurrentReservation();
-    when(clock.instant()).thenReturn(now.toInstant());
-
-    // when
-    var actual = catchThrowable(() -> completeSale.execute(command));
-
-    // then
-    var expected =
-        new Reservation(
-            RESERVATION_ID,
-            TIMESTAMP.minusSeconds(300),
-            now,
-            LISTING_ID,
-            BUYER_ID,
-            TIMESTAMP.minusSeconds(300),
-            TIMESTAMP.plusSeconds(600),
-            ReservationStatus.EXPIRED);
-    var expectedListing =
-        new Listing(
-            LISTING_ID,
-            TIMESTAMP.minusSeconds(3600),
-            now,
-            SELLER_ID,
-            "Bicycle",
-            "Used once",
-            12345,
-            Currency.getInstance("EUR"),
-            ListingStatus.AVAILABLE,
-            8);
-    assertThat(actual)
-        .isInstanceOf(ConflictException.class)
-        .hasMessage("Reservation has expired: " + RESERVATION_ID);
-    assertThat(committed).isTrue();
-    var order =
-        inOrder(
-            transactionalExecutor,
-            listingRepository,
-            reservationRepository,
-            clock,
-            outboxRepository);
-    order.verify(transactionalExecutor).execute(any());
-    order.verify(listingRepository).findByForUpdate(LISTING_ID);
-    order.verify(reservationRepository).findActiveBy(LISTING_ID);
-    order.verify(clock).instant();
-    order.verify(reservationRepository).update(expected);
-    order.verify(listingRepository).update(expectedListing);
-    order
-        .verify(outboxRepository)
-        .insert(
-            argThat(entry -> {
-              assertThat(entry)
-                  .isEqualTo(ListingChangedEvent.from(entry.id(), expectedListing).toOutboxEntry());
-              return true;
-            }));
-    verifyNoMoreInteractions(
-        transactionalExecutor, listingRepository, reservationRepository, clock, outboxRepository);
   }
 
   private void stubCurrentReservation() {

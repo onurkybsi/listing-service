@@ -23,15 +23,9 @@ sequenceDiagram
     Trigger->>Service: Complete sale for reservation
     Service->>DB: Lock listing and load active reservation
     Service->>Service: Verify reservation
-    alt Reservation is unexpired
-      Service->>DB: Mark reservation COMPLETED and listing SOLD
-      Service->>DB: Save outbox event and commit
-      Service-->>Trigger: Sale completed
-    else Reservation has expired
-      Service->>DB: Mark reservation EXPIRED and listing AVAILABLE
-      Service->>DB: Save outbox event and commit
-      Service-->>Trigger: Conflict
-    end
+    Service->>DB: Mark reservation COMPLETED and listing SOLD
+    Service->>DB: Save outbox event and commit
+    Service-->>Trigger: Sale completed
   else Scheduled expiration
     Worker->>DB: Lock a batch of expired reservations, skipping locked rows
     loop Each reservation still active and expired
@@ -45,4 +39,4 @@ sequenceDiagram
     end
   end
 
-  Note over Service,DB: Expiry is checked after locking. A delayed worker never extends a hold
+  Note over Service,DB: Cancellation and expiration check expiry after locking. Completion succeeds while the matching hold remains active

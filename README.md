@@ -1088,9 +1088,10 @@ No payment confirmation event consumer is required, including in T27.
 In one transaction, the flow locks the listing, requires `RESERVED` status, reads
 its current `ACTIVE` hold through `ReservationRepository.findActiveBy(listingId)`,
 and checks the supplied reservation ID. Only then does it read the application
-clock and require the hold to be strictly unexpired. Missing listings raise
-`NotFoundException`; stale reservation IDs, unreserved listings and expired
-holds raise `ConflictException`. A reserved listing without an active hold raises
+clock for the completion timestamps. The matching active hold can complete even
+at or after its expiry deadline, provided the listing is still reserved for it.
+Missing listings raise `NotFoundException`; stale reservation IDs and unreserved
+listings raise `ConflictException`. A reserved listing without an active hold raises
 `IllegalStateException`. Stale IDs and unreserved listings perform no writes.
 
 Successful completion uses `Listing.sell(now)` to create a `SOLD` revision and
@@ -1101,11 +1102,9 @@ other listing fields and original hold times and identities are preserved. The
 flow updates the reservation and listing, then inserts the listing snapshot event,
 all in the same transaction. Both updated timestamps and event occurrence time
 share the post-lock time. The result contains the completed reservation after
-commit. For a matching completion trigger processed at or after expiry, the
-hold is instead expired and released. The transaction callback returns `null`
-for that outcome,
-and `ConflictException` is raised only after cleanup commits. This prevents a
-rejected completion from rolling back expiry release.
+commit. Completion does not perform expiry cleanup. The listing lock serializes
+completion with release: completion succeeds if it locks the matching active hold
+first; once the hold has been released or replaced, completion is rejected.
 
 `Reservation.expire(now)` transitions an `ACTIVE` hold to `EXPIRED`, preserving
 its identities and original hold times. Other source states raise
@@ -1116,7 +1115,7 @@ listing through `Listing.release(now)`, and inserts the release snapshot event.
 The helper returns `true` after expiry writes and `false` before expiry without
 writes. Reserve and update flows reconstruct the released snapshot through the
 pure `Listing.release(now)` transition to continue from its next version; this
-adds no persistence operations. Cancel and completion flows use the boolean to
+adds no persistence operations. The cancellation flow uses the boolean to
 report expiry after commit. All callers supply post-lock time.
 
 `ExpireReservations.execute(Command)` processes a validated positive batch limit

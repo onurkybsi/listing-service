@@ -17,7 +17,11 @@ import org.testcontainers.containers.Network;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @TestConfiguration(proxyBeanMethods = false)
-@Import({FixedClockTestConfiguration.class, InfrastructureTestConfiguration.class})
+@Import({
+  AdjustableClockTestConfiguration.class,
+  FixedClockTestConfiguration.class,
+  InfrastructureTestConfiguration.class
+})
 @ImportAutoConfiguration({
   DataSourceAutoConfiguration.class,
   DataSourceTransactionManagerAutoConfiguration.class,

@@ -429,8 +429,9 @@ tests with the same cached context share the container.
 The annotation supports test classes and composed annotations and is inherited by
 subclasses. It imports the minimal Spring Boot persistence auto-configuration:
 datasource, Flyway migrations, JDBC transaction manager, transaction support, jOOQ
-and Jackson for repository JSONB payloads. It also imports
-`FixedClockTestConfiguration`, which supplies a UTC `Clock` fixed at `Fixtures.NOW`.
+and Jackson for repository JSONB payloads. It also imports conditional clock
+configurations: the default supplies a UTC `Clock` fixed at `Fixtures.NOW`;
+setting `test.clock.adjustable=true` selects an injectable `AdjustableClock` instead.
 The annotation includes `@SpringJUnitConfig`, loads `classpath:application.properties`
 and adds the `database` tag. Application beans remain explicit; the annotation
 does not enable broad auto-configuration or clear data. For example:
@@ -473,7 +474,7 @@ rollback verification remains T22.
 
 ## End-to-end tests
 
-Run the listing write-and-sync happy paths with Docker available:
+Run the listing write-and-sync and critical concurrent-reservation E2E tests with Docker available:
 
 ```sh
 ./gradlew e2eTest
@@ -493,6 +494,32 @@ outbox snapshots. Search assertions allow other tests' listings in the shared in
 database assertions select the listing ID and outbox snapshot version. Failure
 scenarios are not covered by these tests.
 
+`ConcurrentReservationsTest` adds three reservation scenarios against the same kinds
+of real dependencies: ten buyers competing for an available listing, a successful
+buyer retrying without extending the hold, and ten buyers competing to replace an
+expired hold before scheduled cleanup. Each test creates its own listing through
+HTTP. The competing requests run concurrently on virtual threads. Exactly one
+request must return HTTP 201 and the other nine HTTP 409, with only one active hold.
+Conflict responses must include problem details identifying the unavailable listing.
+The read API verifies the complete persisted listing snapshot, including its version.
+Database assertions verify reservation history and the complete
+set of outbox snapshots, including release and replacement versions for expiry.
+The retry must preserve the reservation, timestamps, location, listing version
+and event count.
+
+These reservation tests set `test.clock.adjustable=true` for an adjustable clock
+and disable scheduled expiration so expiry is exercised by incoming requests.
+They advance time by five minutes for retries and to the original expiry instant
+for replacement, without waiting 15 minutes. Search assertions wait for the final
+`RESERVED` document version in Elasticsearch and exclusion from both HTTP search
+endpoints, using the real CDC and consumer pipeline without forcing a refresh.
+Each wait has a deadline; the tests do not assume which competing buyer wins.
+Run only these three scenarios with:
+
+```sh
+./gradlew e2eTest --tests '*ConcurrentReservationsTest'
+```
+
 The infrastructure annotations and data fixtures live in `src/testFixtures/java`
 so both `test` and `e2eTest` can reuse them. `@WithDebezium` composes
 `@WithPostgresql` and `@WithKafka`, connecting them through a shared Docker network.
@@ -506,8 +533,16 @@ waits for its task to run; a nonzero exit fails test startup. Connect uses the
 pinned `3.3.1.Final` image and Kafka's internal
 listener; the application uses the broker's mapped host address.
 
-The fixed fixture clock is a primary bean with its own name, allowing it to coexist
-with the application's system clock. The `e2eTest` task sets UTC for deterministic
+The PostgreSQL test configuration imports both clock configurations from the shared
+test fixtures. Property conditions select `FixedClockTestConfiguration` by default
+and `AdjustableClockTestConfiguration` when `test.clock.adjustable=true` is set,
+for example in `@SpringBootTest(properties = "test.clock.adjustable=true")`.
+Tests do not need to import either clock configuration manually. The selected
+configuration provides a primary bean that coexists with the application's system
+clock and starts at `Fixtures.NOW` in UTC. Tests that advance time inject
+`AdjustableClock` and call `setInstant(...)`; reset it in `@BeforeEach` because
+Spring can reuse the context between tests. Zone views share the same adjustable
+instant. The `e2eTest` task sets UTC for deterministic
 timestamp comparisons. It runs separately from `test` and `check` and does not
 discover the narrower integration tests. Spring closes the containers, network and
 client resources when the test context shuts down.

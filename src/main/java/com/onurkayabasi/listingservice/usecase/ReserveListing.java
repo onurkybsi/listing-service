@@ -1,6 +1,5 @@
 package com.onurkayabasi.listingservice.usecase;
 
-import static java.time.ZoneOffset.UTC;
 import static java.util.UUID.randomUUID;
 
 import com.onurkayabasi.listingservice.TransactionalExecutor;
@@ -46,7 +45,7 @@ public final class ReserveListing {
   public Result execute(Command command) {
     return transactionalExecutor.execute(() -> {
       var listing = lockListing(command);
-      var now = clock.instant().atOffset(UTC);
+      var now = OffsetDateTime.now(clock);
       return switch (listing.status()) {
         case AVAILABLE -> reserveAvailable(command, listing, now);
         case RESERVED -> retryReserved(command, listing, now);

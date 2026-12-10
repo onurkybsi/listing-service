@@ -1,5 +1,6 @@
 package com.onurkayabasi.listingservice.usecase;
 
+import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,8 +53,8 @@ final class ReserveListingTest {
   @Mock private ListingRepository listingRepository;
   @Mock private OutboxRepository outboxRepository;
   @Mock private ReservationRepository reservationRepository;
-  @InjectMocks private ReserveListing reserveListing;
   @Mock private TransactionalExecutor transactionalExecutor;
+  @InjectMocks private ReserveListing underTest;
 
   @BeforeEach
   void setUp() {
@@ -68,9 +69,10 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.AVAILABLE)));
     when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
+    when(clock.getZone()).thenReturn(UTC);
 
     // when
-    var actual = reserveListing.execute(command);
+    var actual = underTest.execute(command);
 
     // then
     var expected =
@@ -135,10 +137,11 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
+    when(clock.getZone()).thenReturn(UTC);
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation));
 
     // when
-    var actual = reserveListing.execute(command);
+    var actual = underTest.execute(command);
 
     // then
     var expected = new ReserveListing.Result(reservation);
@@ -160,10 +163,11 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
+    when(clock.getZone()).thenReturn(UTC);
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(previous));
 
     // when
-    var actual = reserveListing.execute(command);
+    var actual = underTest.execute(command);
 
     // then
     var expected =
@@ -250,7 +254,7 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any())).thenReturn(Optional.empty());
 
     // when
-    var actual = catchThrowable(() -> reserveListing.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual)
@@ -268,10 +272,11 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
+    when(clock.getZone()).thenReturn(UTC);
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.empty());
 
     // when
-    var actual = catchThrowable(() -> reserveListing.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual)
@@ -290,10 +295,11 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.RESERVED)));
     when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
+    when(clock.getZone()).thenReturn(UTC);
     when(reservationRepository.findActiveBy(any())).thenReturn(Optional.of(reservation(600)));
 
     // when
-    var actual = catchThrowable(() -> reserveListing.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual).isInstanceOf(ConflictException.class);
@@ -310,9 +316,10 @@ final class ReserveListingTest {
     when(listingRepository.findByForUpdate(any()))
         .thenReturn(Optional.of(listing(ListingStatus.SOLD)));
     when(clock.instant()).thenReturn(TIMESTAMP.toInstant());
+    when(clock.getZone()).thenReturn(UTC);
 
     // when
-    var actual = catchThrowable(() -> reserveListing.execute(command));
+    var actual = catchThrowable(() -> underTest.execute(command));
 
     // then
     assertThat(actual)

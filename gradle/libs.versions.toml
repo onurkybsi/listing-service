@@ -1,4 +1,5 @@
 [versions]
+gatling-core = "3.16.1"
 google-java-format = "2.0.0"
 jooq-docker = "9.0.13"
 ktfmt = "0.65"
@@ -11,6 +12,7 @@ awaitility = { module = "org.awaitility:awaitility" }
 elasticsearch-java = { module = "co.elastic.clients:elasticsearch-java", version = { strictly = "9.6.0" } }
 elasticsearch-rest5 = { module = "co.elastic.clients:elasticsearch-rest5-client", version = { strictly = "9.6.0" } }
 flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+gatling = { module = "io.gatling.highcharts:gatling-charts-highcharts", version.ref = "gatling-core" }
 jooq-codegen = { module = "org.jooq:jooq-codegen" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 postgresql = { module = "org.postgresql:postgresql" }

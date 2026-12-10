@@ -241,6 +241,9 @@ reuse the application flows rather than duplicating business rules.
   smoke script and concise run/test/recovery instructions.
 - [ ] **T31 — Add repeatable load tests.** Generate representative data, measure
   latency and commit-to-search freshness, and establish a local baseline.
+  The opt-in Gatling Java [reservation contention scenario](../../src/gatling/java/com/onurkayabasi/listingservice/ReservationContentionSimulation.java)
+  measures competing buyers through HTTP with fresh listings, one-winner checks
+  and built-in Gatling metrics and reports. Search workloads and freshness tests remain.
 - [ ] **T32 — Evaluate and tune capacity.** Run the agreed workload on suitable
   hardware, tune measured bottlenecks in separate changes, and record results and
   limitations. Keep diagrams aligned with reviewed implementation decisions.

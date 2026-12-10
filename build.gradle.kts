@@ -22,6 +22,8 @@ repositories {
   mavenCentral()
 }
 
+val gatling = sourceSets.create("gatling")
+
 val e2eTest =
   sourceSets.create("e2eTest") {
     compileClasspath += sourceSets.main.get().output
@@ -39,6 +41,7 @@ configurations[e2eTest.runtimeOnlyConfigurationName].extendsFrom(
 )
 
 dependencies {
+  add(gatling.implementationConfigurationName, libs.gatling)
   implementation(platform(libs.spring.boot.bom))
   implementation(libs.elasticsearch.java)
   implementation(libs.elasticsearch.rest5)
@@ -128,6 +131,27 @@ tasks.register<Test>("e2eTest") {
   useJUnitPlatform()
   systemProperty("user.timezone", "UTC")
   shouldRunAfter(tasks.test)
+}
+
+tasks.register<JavaExec>("loadTest") {
+  description =
+    "Measures HTTP reservation contention against an already-running service using Gatling."
+  group = "verification"
+  classpath = gatling.runtimeClasspath
+  javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+  mainClass.set("io.gatling.app.Gatling")
+  jvmArgs(
+    "-Xmx1G",
+    "--enable-native-access=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED",
+  )
+  args(
+    "-s",
+    "com.onurkayabasi.listingservice.ReservationContentionSimulation",
+    "-rf",
+    layout.buildDirectory.dir("reports/gatling").get().asFile.absolutePath,
+  )
 }
 
 spotless {

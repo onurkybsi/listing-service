@@ -2,42 +2,42 @@ erDiagram
   listings ||--o{ reservations : has
 
   listings {
-    uuid id PK "Unique listing identity"
-    timestamptz created_at "Listing creation time"
-    timestamptz updated_at "Last listing change time"
-    uuid seller_id "Seller who owns the listing"
-    text title "Searchable listing title"
-    text description "Detailed listing description"
-    bigint price "Nonnegative amount in currency minor units"
-    text currency "Three uppercase letters identifying the currency"
-    listing_status status "AVAILABLE, RESERVED or SOLD"
-    bigint version "Positive revision for ordering listing changes"
+    uuid id PK
+    timestamptz created_at
+    timestamptz updated_at
+    uuid seller_id
+    text title
+    text description
+    bigint price "Currency minor units"
+    text currency
+    listing_status status "AVAILABLE, RESERVED, SOLD"
+    bigint version
   }
 
   reservations {
-    uuid id PK "Unique reservation identity"
-    timestamptz created_at "Reservation creation time"
-    timestamptz updated_at "Last reservation status change time"
-    uuid listing_id FK "Held listing; unique where status is ACTIVE"
-    uuid buyer_id "Buyer who owns the hold"
-    timestamptz reserved_at "Start of the reservation hold"
-    timestamptz expires_at "Expiry boundary after reserved_at; indexed with listing_id for ACTIVE holds"
-    reservation_status status "ACTIVE, CANCELLED, COMPLETED or EXPIRED"
+    uuid id PK
+    timestamptz created_at
+    timestamptz updated_at
+    uuid listing_id FK "At most one ACTIVE reservation per listing"
+    uuid buyer_id
+    timestamptz reserved_at
+    timestamptz expires_at
+    reservation_status status "ACTIVE, CANCELLED, COMPLETED, EXPIRED"
   }
 
   outbox {
-    uuid id PK "Unique event identity"
-    timestamptz created_at "Time the outbox entry was created"
-    uuid aggregate_id "Caller-supplied aggregate identity without a foreign key"
-    text aggregate_type "Caller-supplied aggregate kind"
-    text event_type "Versioned contract for topic routing"
-    jsonb payload "Complete serialized event of any supported type"
+    uuid id PK
+    timestamptz created_at
+    uuid aggregate_id
+    text aggregate_type
+    text event_type
+    jsonb payload
   }
 
   failed_events {
-    uuid id PK "Failure record identity for operator lookup"
-    timestamptz created_at "Time the processing failure was recorded"
-    text event_type "Original versioned topic identifying the event contract"
-    jsonb payload "Complete serialized event of any supported type"
-    text error "Failure diagnostic"
+    uuid id PK
+    timestamptz created_at
+    text event_type
+    jsonb payload
+    text error
   }

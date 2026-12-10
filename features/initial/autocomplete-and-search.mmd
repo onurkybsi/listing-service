@@ -1,41 +1,25 @@
 sequenceDiagram
   actor Buyer
-  participant UI as Client
   participant API as Listing service
   participant ES as Elasticsearch
   participant DB as PostgreSQL
 
-  Note over UI,API: Read and search endpoints require no identity header; validation errors use GlobalExceptionHandler HTTP 400
-
-  alt Buyer types into search box
-    Buyer->>UI: Type query prefix
-    UI->>API: GET /listings/autocomplete?query=mount
-    API->>API: Validate nonblank query (max 200 characters), limit 1..10 (default 10); strip query
-    API->>API: SearchListings.execute with Type.AUTOCOMPLETE
-    API->>ES: Via ListingSearchRepository.autocompleteSearch: title prefixes, no typo correction, AVAILABLE filter
-    ES-->>API: Matching listing projections
-    API-->>UI: Up to 10 listings with IDs, titles and prices
-  else Buyer submits search
-    Buyer->>UI: Submit query
-    UI->>API: GET /listings/search?query=mountan+bike
-    API->>API: Validate nonblank query (max 200 characters), limit 1..100 (default 20); strip query
-    API->>API: SearchListings.execute with Type.FUZZY
-    API->>ES: Via ListingSearchRepository.fuzzySearch: titles and descriptions, bounded fuzziness, AVAILABLE filter
-    ES-->>API: Ranked listing projections
-    API-->>UI: Array of matching listing projections
+  alt Buyer types a query prefix
+    Buyer->>API: Request autocomplete
+    API->>ES: Find available listings by title prefix
+    ES-->>API: Matching listings
+    API-->>Buyer: Suggestions
+  else Buyer submits a search
+    Buyer->>API: Search listings
+    API->>ES: Find available listings by title and description, allowing typos
+    ES-->>API: Ranked matches
+    API-->>Buyer: Search results
   end
 
-  Note over API,ES: T12/T13 share SearchListings; T17 validates HTTP; T25 initializes persistent listings-v1; T26 adapter uses Elastic Java client with bounded transport timeouts
-  Note over API,ES: T26 autocomplete uses bool_prefix and title subfields without fuzziness; fuzzy uses title^3/description with AUTO:3,6 and 25 expansions
-  Note over API,ES: Partial matches are accepted on query timeout or shard failures; repository reports incomplete; SearchListings logs WARN with search type and match count
-  Note over API,ES: SearchListings discards the incomplete indicator; controllers receive only matches and return projection arrays
-  Note over API,ES: Healthy-system search freshness target is within 2 seconds
-  Note over API,ES: Search results may be stale and do not guarantee availability
-
+  Note over Buyer,ES: Search results may be stale
   opt Buyer reserves a result
-    Buyer->>UI: Select listing to reserve
-    UI->>API: POST /listings/{listingId}/reservations with X-User-Id buyer UUID
-    API->>DB: Check authoritative state and reserve in a transaction
-    DB-->>API: Transaction result
-    API-->>UI: Reservation confirmation or conflict
+    Buyer->>API: Reserve listing
+    API->>DB: Check current availability and reserve atomically
+    DB-->>API: Reserved or unavailable
+    API-->>Buyer: Confirmation or conflict
   end

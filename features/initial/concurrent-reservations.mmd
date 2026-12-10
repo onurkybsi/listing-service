@@ -4,47 +4,24 @@ sequenceDiagram
   participant API as Listing service
   participant DB as PostgreSQL
 
-  Note over A,API: POST /listings/{listingId}/reservations uses trusted X-User-Id buyer UUIDs
-
   A->>API: Reserve listing
   B->>API: Reserve same listing
+  API->>DB: Begin transaction A and lock listing
+  API->>DB: Begin transaction B and wait for same lock
 
-  API->>DB: Transaction A begins and locks listing
-  API->>DB: Transaction B begins and requests same lock
-  Note over DB: Transaction B waits
-  Note over API,DB: Each TransactionalExecutor callback reads Clock.instant after acquiring its lock
-  Note over API,DB: ReserveListing uses ListingRepository.findByForUpdate: missing listing raises NotFoundException
-  Note over API,DB: T21 Spring transaction adapter retains locks through commit or rollback; repository adapters use its connection
-
-  opt Same buyer retries an unexpired hold on a RESERVED listing
-    API->>DB: Read ACTIVE hold through ReservationRepository.findActiveBy(listingId)
-    Note over API,DB: Missing hold on RESERVED listing violates the invariant and raises IllegalStateException
-    API->>DB: Commit retry transaction without writes
-    API-->>A: Return original reservation without extending expiry
+  API->>DB: A checks availability and reservation expiry
+  opt Previous reservation has expired
+    API->>DB: Expire old reservation and release listing
+    API->>DB: Save release event in outbox
   end
-  Note over API,DB: A retry returns immediately: the creation path below runs only for a new hold
+  API->>DB: Create 15-minute reservation and mark listing RESERVED
+  API->>DB: Save reservation event in outbox and commit A
+  API-->>A: Reservation confirmed
 
-  opt Existing active reservation has expired
-    Note over API,DB: ReservationExpiration rechecks the hold with the post-lock time
-    API->>DB: A expires old reservation and releases listing
-    API->>DB: A increments listing version and inserts release outbox event
-    Note over API,DB: Release and the new hold commit together: their events carry consecutive listing versions
-  end
+  Note over API,DB: B acquires the lock after A commits
+  API->>DB: B rechecks availability and expiry
+  API->>DB: Listing is still reserved by A, roll back B
+  API-->>B: Reservation conflict
 
-  API->>DB: A verifies listing is available
-  API->>DB: A inserts ACTIVE reservation expiring in 15 minutes
-  Note over API,DB: ReservationRepository.insert uses the post-lock time for createdAt, reservedAt and updatedAt
-  API->>DB: A marks listing RESERVED and increments version
-  Note over API,DB: Listing.reserve(now) returns a new revision and sets updatedAt: original snapshot is unchanged
-  API->>DB: A inserts outbox event
-  API->>DB: Commit transaction A
-  API-->>A: Reservation confirmed with expiry
-
-  Note over DB: Transaction B acquires lock
-  API->>DB: B reads current application-clock time and rechecks reservation expiry
-  API->>DB: B reads RESERVED state
-  API->>DB: Roll back transaction B
-  Note over API,DB: ReserveListing raises ConflictException: GlobalExceptionHandler maps the error to an HTTP problem response
-  API-->>B: 409 Conflict
-
-  Note over DB: Partial unique index permits at most one ACTIVE reservation per listing
+  Note over API,DB: At most one active reservation per listing
+  Note over A,API: Same-buyer retries return the unexpired reservation without extending it

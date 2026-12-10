@@ -1,93 +1,48 @@
 sequenceDiagram
-  actor Caller
-  participant Trigger as Assumed completion trigger
-  box Listing service
-    participant API as Listing API
-    participant CS as CompleteSale
-    participant W as Expiration worker
-  end
+  actor Buyer
+  participant Trigger as Sale completion trigger
+  participant Service as Listing service
+  participant Worker as Expiration worker
   participant DB as PostgreSQL
 
-  Note over Caller,API: Cancellation uses DELETE /listings/{listingId}/reservations/{reservationId} with X-User-Id buyer UUID
-  Note over Caller,API: Header identity is trusted; GlobalExceptionHandler maps use-case failures to HTTP problem responses
-  Note over API,DB: All paths lock the listing first and recheck reservation state
-  Note over API,DB: TransactionalExecutorSpringImpl wraps each atomic operation in a Spring READ COMMITTED transaction
-  Note over API,DB: After locking, Clock.instant reads current application-server time
-
-  alt Buyer cancels an active reservation before expiry
-    Caller->>API: Cancel own reservation by reservation ID and listing ID
-    API->>DB: Begin and lock listing via ListingRepository.findByForUpdate
-    API->>DB: Require RESERVED and read current ACTIVE hold via ReservationRepository.findActiveBy(listingId)
-    Note over API,DB: Missing hold on RESERVED listing raises IllegalStateException
-    API->>API: Verify requested reservation ID matches current hold and verify buyer
-    Note over API,DB: Stale ID raises ConflictException: wrong buyer raises ForbiddenException: neither changes the current hold
-    API->>API: Read Clock.instant after locking and authorization: require now before expiresAt
-    Note over API,DB: Unreserved listing raises ConflictException: expired targeted hold follows the expiry path below
-    API->>DB: ReservationRepository.update CANCELLED and ListingRepository.update AVAILABLE
-    Note over API,DB: Reservation.cancel(now) returns a CANCELLED snapshot, preserving original hold times and identities
-    Note over API,DB: Listing.release(now) returns an AVAILABLE revision with incremented version and updatedAt
-    API->>DB: Increment listing version and insert outbox event
-    API->>DB: Commit
-    API-->>Caller: Cancelled
-  else Sale completion is triggered (assumed)
-    Trigger->>CS: Execute Command(reservationId, listingId)
-    Note over Trigger,CS: Payment is assumed confirmed; no payment event consumer is required and no seller identity is supplied
-    CS->>DB: Begin and lock listing via ListingRepository.findByForUpdate
-    CS->>CS: Require RESERVED status
-    Note over CS,DB: Missing listing raises NotFoundException, unreserved listing raises ConflictException
-    CS->>DB: Read current ACTIVE hold via ReservationRepository.findActiveBy(listingId)
-    CS->>CS: Verify supplied reservation ID matches current hold
-    Note over CS,DB: Missing hold raises IllegalStateException, stale reservation ID raises ConflictException
-    CS->>CS: Read Clock.instant after locking and match check
-    alt Current hold is unexpired
-      CS->>DB: ReservationRepository.update COMPLETED and ListingRepository.update SOLD
-      Note over CS,DB: Reservation.complete(now) preserves hold times and identities, Listing.sell(now) increments version
-      CS->>DB: Insert listing snapshot outbox event
-      CS->>DB: Commit
-      CS-->>Trigger: Completed reservation
-    else Current hold has expired
-      CS->>DB: ReservationExpiration marks hold EXPIRED and listing AVAILABLE
-      CS->>DB: Increment listing version and insert release outbox event
-      CS->>DB: Commit expiry cleanup
-      CS-->>Trigger: Raise ConflictException after commit
+  alt Buyer cancels a reservation
+    Buyer->>Service: Cancel reservation
+    Service->>DB: Lock listing and load active reservation
+    Service->>Service: Verify reservation and buyer
+    alt Reservation is unexpired
+      Service->>DB: Mark reservation CANCELLED and listing AVAILABLE
+      Service->>DB: Save outbox event and commit
+      Service-->>Buyer: Cancelled
+    else Reservation has expired
+      Service->>DB: Mark reservation EXPIRED and listing AVAILABLE
+      Service->>DB: Save outbox event and commit
+      Service-->>Buyer: Conflict
     end
-  else Authorized buyer cancellation reaches expiry
-    Caller->>API: Cancel a targeted hold
-    API->>DB: Begin and lock listing: read current ACTIVE hold
-    API->>API: Verify requested reservation and buyer
-    API->>API: Read current application-clock time: expiry boundary has been reached
-    API->>DB: ReservationExpiration marks hold EXPIRED and listing AVAILABLE
-    API->>DB: Increment listing version and insert release outbox event
-    API->>DB: Commit expiry cleanup
-    API-->>Caller: HTTP 409 via GlobalExceptionHandler after expiry cleanup commits
-  else Scheduled expiration batch processing
-    Note over W: Enabled by default; configurable positive batch size and fixed delay; one batch per tick
-    W->>W: Log batch start at DEBUG
-    W->>DB: Begin one bounded-batch transaction
-    W->>W: Read Clock.instant for expiresAtUpperBound
-    W->>DB: ReservationRepository.findExpiredForUpdateSkipLocked(expiresAtUpperBound, limit)
-    Note over W,DB: One query joins RESERVED listings with ACTIVE holds expiring at or before the upper bound
-    Note over W,DB: FOR UPDATE OF listings, reservations SKIP LOCKED under READ COMMITTED locks both rows
-    Note over W,DB: Concurrently superseded holds may be omitted and reconsidered in a later batch
-    DB-->>W: Bounded ExpiringReservation records ordered by expiry then listing ID: both row locks remain held
-    loop Each locked reservation in the same transaction
-      W->>W: Read fresh Clock.instant after locking
-      Note over W,DB: A newer unexpired hold is left unchanged
-      opt Current ACTIVE hold expires at or before post-lock time
-        W->>DB: ReservationExpiration marks hold EXPIRED and listing AVAILABLE
-        W->>DB: Increment listing version and insert release outbox event
-      end
+  else Sale completion is triggered
+    Note over Trigger,Service: Payment is assumed confirmed
+    Trigger->>Service: Complete sale for reservation
+    Service->>DB: Lock listing and load active reservation
+    Service->>Service: Verify reservation
+    alt Reservation is unexpired
+      Service->>DB: Mark reservation COMPLETED and listing SOLD
+      Service->>DB: Save outbox event and commit
+      Service-->>Trigger: Sale completed
+    else Reservation has expired
+      Service->>DB: Mark reservation EXPIRED and listing AVAILABLE
+      Service->>DB: Save outbox event and commit
+      Service-->>Trigger: Conflict
     end
-    alt All batch processing succeeds
-      W->>DB: Commit all expirations and events: release batch locks
-      W->>W: Log processed count at DEBUG; WARN if batch is full
-    else Any item or commit fails
-      W->>DB: Roll back whole batch: release batch locks
-      W->>W: Log failure and stack trace at ERROR
+  else Scheduled expiration
+    Worker->>DB: Lock a batch of expired reservations, skipping locked rows
+    loop Each reservation still active and expired
+      Worker->>DB: Mark reservation EXPIRED and listing AVAILABLE
+      Worker->>DB: Save outbox event
     end
-    Note over W: Wait fixed delay after completion or failure before next attempt; no overlapping local runs
+    alt Batch succeeds
+      Worker->>DB: Commit batch
+    else Batch fails
+      Worker->>DB: Roll back batch
+    end
   end
 
-  Note over CS,DB: Completion triggers processed at or after expires_at cannot complete a sale
-  Note over API,DB: A delayed worker does not extend the hold
-  Note over DB: Committed outbox events follow Debezium and Kafka to the service consumer
+  Note over Service,DB: Expiry is checked after locking. A delayed worker never extends a hold

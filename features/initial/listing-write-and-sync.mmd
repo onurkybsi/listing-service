@@ -1,35 +1,29 @@
 sequenceDiagram
   actor Seller
-  box Listing service
-    participant API as Listing API
-    participant Consumer as ListingChangedListener
-  end
+  participant API as Listing service
   participant DB as PostgreSQL
   participant CDC as Debezium
   participant K as Kafka
+  participant Consumer as Indexing consumer
   participant ES as Elasticsearch
 
   Seller->>API: Create or update listing
-  API->>API: Validate input
   API->>DB: Begin transaction
-
-  opt Update existing listing
-    API->>DB: Load and lock listing
-    API->>API: Verify ownership and availability
-    Note over API,DB: Release an expired reservation before editing
+  opt Updating an existing listing
+    API->>DB: Lock listing
+    API->>API: Check ownership
+    opt Reservation has expired
+      API->>DB: Expire reservation and release listing
+    end
+    API->>API: Require listing to be available
   end
-
-  API->>DB: Persist the new version
-  API->>DB: Insert outbox entry
+  API->>DB: Save listing version and outbox event
   API->>DB: Commit
-  Note over API,DB: Listing and outbox changes commit together
-  API-->>Seller: Success with listing ID and version
+  API-->>Seller: Listing saved
 
   CDC->>DB: Read committed outbox events
-  CDC->>K: Publish ListingChangedEvent keyed by listing ID
-  Note over CDC,K: Events may be delivered more than once
+  CDC->>K: Publish event keyed by listing ID
   K->>Consumer: Deliver event
-  Consumer->>ES: Apply listing document and version
-  Note over Consumer,ES: Ignore duplicate or older versions
-  ES-->>Consumer: Applied or skipped
-  Consumer->>K: Acknowledge processed event
+  Consumer->>ES: Apply listing snapshot if version is newer
+  ES-->>Consumer: Applied or already superseded
+  Consumer->>K: Commit offset

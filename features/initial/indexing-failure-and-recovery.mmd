@@ -1,84 +1,37 @@
 sequenceDiagram
   participant K as Kafka
-  box Listing service
-    participant Consumer as ListingChangedListener
-    participant Policy as Shared Kafka error handler
-    participant Recovery as FailedEventRecoverer
-    participant Index as IndexListingChangedEvent
-    participant Record as RecordFailedEvent
-    participant Retry as RetryFailedEvent
-  end
-  participant ES as Elasticsearch via ListingSearchRepository
-  participant D as PostgreSQL failed_events via FailedEventRepository
-  actor Caller as Programmatic retry caller
+  participant Service as Listing service
+  participant ES as Elasticsearch
+  participant DB as Failed events
+  actor Caller as Retry caller
 
-  K->>Consumer: Deliver listing event with original topic
-  Note over Consumer,Index: Listing-specific factory deserializes ListingChangedEvent; trust internally produced payloads; no global event type
-  Consumer->>Index: Execute with event
-  Index->>ES: Apply full snapshot with listing ID and version
-  Note over Index,ES: T26 enforces external versions atomically; typed version conflicts mean duplicate/older; temporary failures are retryable
-  Note over Index,ES: Retain RESERVED and SOLD snapshots; only strictly newer versions replace documents
+  K->>Service: Deliver listing event
+  Service->>ES: Apply snapshot if version is newer
+  ES-->>Service: Outcome
 
-  alt Applied or verified duplicate/older
-    ES-->>Index: Applied or DuplicateOrOlder
-    Index-->>Consumer: Actual indexing outcome
-    Consumer->>K: Commit processed offset
-  else Processing failure
-    ES-->>Index: Throw exception
-    Index-->>Consumer: Propagate exception unchanged
-    Consumer->>Policy: Handle failed delivery
-    alt RetryableException or subtype
-      Note over Policy,K: Up to kafka.max-retries additional attempts; kafka.retry-delay-ms between attempts
-      Note over Policy,K: Blocking delay between polls; stopping the container cancels the delay
-      loop Retry while processing fails and retries remain
-        Policy->>Consumer: Redeliver same event and original topic
-        Consumer->>Index: Execute one indexing attempt
-        Index->>ES: Apply same snapshot and version
-        ES-->>Index: IndexingResult or exception
-        Index-->>Consumer: Return outcome or propagate exception
-        Consumer-->>Policy: Successful processing or failure
-      end
-    else Permanent or unexpected processing exception
-      Note over Consumer,Policy: Record immediately without processing retries
-    end
-    alt A retry succeeds
-      Policy-->>Consumer: Processing complete
-      Consumer->>K: Commit processed offset
-    else Processing still fails or no retries apply
-      Policy->>Recovery: Recover original ConsumerRecord and processing failure
-      Note over Recovery,Record: Reused by all listener payload types; no Event base type or payload cast
-      Recovery->>Record: Execute with record.value, original topic and underlying Throwable
-      Record->>D: insert(FailedEvent containing event, topic and error diagnostic)
-      Note over Recovery,D: Direct call without TransactionalExecutor; one INSERT uses JDBC auto-commit
-      alt Insert auto-commits successfully
-        D-->>Record: Failure record committed
-        Record-->>Recovery: Recording returned
-        Recovery-->>Policy: Recovery complete
-        Policy-->>Consumer: Recovery complete
-        Consumer->>K: Commit processed offset
-      else Insert or commit fails
-        D-->>Policy: Propagate persistence failure
-        Note over Consumer,Policy: No acknowledgment; retry recovery without restarting processing retries
-      end
+  opt Temporary indexing failure
+    loop Retry with delay until success or limit reached
+      Service->>ES: Apply same snapshot and version
+      ES-->>Service: Outcome
     end
   end
 
-
-  Note over Consumer,K: Auto-commit disabled; default synchronous BATCH commits only after processing or durable recovery
-  Note over Consumer,K: Restart or rebalance replays uncommitted work; uncertain recovery can append duplicate failure records
-  Note over Record,D: T20 adapter generates UUIDs and clock timestamps; adapter joins an existing transaction or uses JDBC auto-commit
-  Note over Caller,Retry: Correct the cause first; caller supplies decoded failure and typed processor; no HTTP endpoint or automatic replay
-  Caller->>Retry: Execute with original event and topic
-  Retry->>Index: Directly invoke shared operation with original event
-  Index->>ES: Apply full snapshot using listing ID and version
-  alt Applied or verified superseded
-    ES-->>Index: Applied or DuplicateOrOlder
-    Index-->>Retry: Actual indexing outcome
-    Retry-->>Caller: Result containing actual outcome
-  else Retry attempt fails
-    ES-->>Index: Permanent, retryable or unknown exception
-    Index-->>Retry: Propagate exception unchanged
-    Retry-->>Caller: Propagate exception unchanged
+  alt Applied or already superseded
+    Service->>K: Commit offset
+  else Permanent failure or retries exhausted
+    Service->>DB: Save event, topic and error
+    alt Failure saved
+      DB-->>Service: Saved
+      Service->>K: Commit offset
+    else Saving fails
+      DB-->>Service: Error
+      Note over K,Service: Leave offset uncommitted and retry saving the failure
+    end
   end
 
-  Note over Retry,D: Retain original record; direct retry does not invoke Kafka delivery policy, publish messages or acknowledge offsets
+  Note over Caller,DB: After correcting the cause, retry the failed event programmatically
+  Caller->>Service: Retry original event
+  Service->>ES: Apply snapshot if version is newer
+  ES-->>Service: Outcome
+  Service-->>Caller: Result or error
+  Note over Caller,DB: Manual retry retains the failure record

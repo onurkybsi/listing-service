@@ -474,7 +474,8 @@ rollback verification remains T22.
 
 ## End-to-end tests
 
-Run the listing write-and-sync, concurrent-reservation and cancellation E2E tests with Docker available:
+Run the listing write-and-sync, concurrent-reservation, cancellation and scheduled
+expiration E2E tests with Docker available:
 
 ```sh
 ./gradlew e2eTest
@@ -491,7 +492,7 @@ Scenario-specific assertions remain in the test, while package-private helpers i
 `src/e2eTest/java` share listing HTTP calls (`ListingApi`), outbox
 snapshot/history assertions (`ListingOutboxAssertions`), and search polling
 (`ListingSearchAssertions`) with `ConcurrentReservationsTest` and
-`ReservationCancellationTest`. `ListingApi` creates
+the cancellation and expiration tests. `ListingApi` creates
 one HTTP client per test from the random server port with a 30-second read timeout;
 `ListingApi` owns all HTTP calls for creating, reading, updating, reserving, cancelling and
 searching listings. `ListingSearchAssertions` uses it for search and autocomplete
@@ -544,6 +545,19 @@ Run only these two scenarios with:
 
 ```sh
 ./gradlew e2eTest --tests '*ReservationCancellationTest'
+```
+
+`ReservationExpirationTest` runs the real expiration scheduler every 200 milliseconds
+with an adjustable clock. It reserves two listings five minutes apart, waits for
+both reserved projections, and advances time to the first hold's exact expiry.
+Without an incoming request triggering cleanup, it waits for the first reservation
+to become `EXPIRED`, its listing to become `AVAILABLE`, and exactly one release
+event in its outbox history. Search and autocomplete must eventually show the
+released listing. The later reservation, its reserved listing and outbox history
+must remain unchanged. Run this scenario with:
+
+```sh
+./gradlew e2eTest --tests '*ReservationExpirationTest'
 ```
 
 The infrastructure annotations and data fixtures live in `src/testFixtures/java`

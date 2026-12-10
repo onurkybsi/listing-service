@@ -473,7 +473,7 @@ rollback verification remains T22.
 
 ## End-to-end tests
 
-Run the listing write-and-sync happy path with Docker available:
+Run the listing write-and-sync happy paths with Docker available:
 
 ```sh
 ./gradlew e2eTest
@@ -481,14 +481,17 @@ Run the listing write-and-sync happy path with Docker available:
 
 `src/e2eTest/java/com/onurkayabasi/listingservice/ListingWriteAndSyncTest.java`
 starts the complete Spring application on a random HTTP port with isolated
-PostgreSQL, Kafka, Debezium Connect and Elasticsearch containers. Its single test
-creates an available listing through HTTP, directly verifies all listing columns
-and the outbox event (including its JSON snapshot) in PostgreSQL, checks the read
-API, and waits up to 60 seconds for the expected projection through the search API.
+PostgreSQL, Kafka, Debezium Connect and Elasticsearch containers. Its two tests
+create and update available listings through HTTP, directly verify all listing
+columns and the outbox event (including its JSON snapshot) in PostgreSQL, check the
+read API, and wait up to 60 seconds for the expected projection through the search API.
 Each step is expressed as a private helper in the test. It uses the real outbox,
 CDC and Kafka consumer flow without mocks,
-direct Kafka publication or a forced Elasticsearch refresh. Update and failure
-scenarios are not covered by this test.
+direct Kafka publication or a forced Elasticsearch refresh. The update test first
+waits for the initial projection, then verifies changed fields at version 2 and both
+outbox snapshots. Search assertions allow other tests' listings in the shared index;
+database assertions select the listing ID and outbox snapshot version. Failure
+scenarios are not covered by these tests.
 
 The infrastructure annotations and data fixtures live in `src/testFixtures/java`
 so both `test` and `e2eTest` can reuse them. `@WithDebezium` composes

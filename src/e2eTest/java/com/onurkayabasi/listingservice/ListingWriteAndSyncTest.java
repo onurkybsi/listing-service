@@ -67,6 +67,25 @@ final class ListingWriteAndSyncTest {
     verifySearchSynchronized(expected);
   }
 
+  @Test
+  void should_UpdateListingAndSynchronizeSearch() {
+    // given
+    var sellerId = randomUUID();
+    var original = verifyCreatedListing(createListing(sellerId), sellerId);
+    verifySearchSynchronized(original);
+
+    // when
+    var actual = updateListing(original.id(), sellerId);
+
+    // then
+    var expected = verifyUpdatedListing(actual, original);
+    verifyListingPersisted(expected);
+    verifyOutboxPersisted(original);
+    verifyOutboxPersisted(expected);
+    verifyReadListing(expected);
+    verifySearchSynchronized(expected);
+  }
+
   private ResponseEntity<Listing> createListing(UUID sellerId) {
     return restClient
         .post()
@@ -80,6 +99,25 @@ final class ListingWriteAndSyncTest {
               "description": "Used once",
               "price": 12345,
               "currency": "EUR"
+            }
+            """)
+        .retrieve()
+        .toEntity(Listing.class);
+  }
+
+  private ResponseEntity<Listing> updateListing(UUID id, UUID sellerId) {
+    return restClient
+        .put()
+        .uri("/listings/{id}", id)
+        .header("X-User-Id", sellerId.toString())
+        .contentType(APPLICATION_JSON)
+        .body(
+            """
+            {
+              "title": "Mountain touring bicycle",
+              "description": "Serviced and ready to ride",
+              "price": 23456,
+              "currency": "USD"
             }
             """)
         .retrieve()
@@ -111,6 +149,7 @@ final class ListingWriteAndSyncTest {
             .dslContext()
             .selectFrom(OUTBOX)
             .where(OUTBOX.AGGREGATE_ID.eq(expected.id()))
+            .and("payload -> 'payload' ->> 'version' = ?", Long.toString(expected.version()))
             .fetchSingle();
     assertThat(actual.getId()).isNotNull();
     assertThat(actual.getCreatedAt()).isEqualTo(expected.updatedAt());
@@ -140,7 +179,7 @@ final class ListingWriteAndSyncTest {
                   .retrieve()
                   .toEntity(ListingSearchProjection[].class);
           assertThat(indexed.getStatusCode()).isEqualTo(OK);
-          assertThat(indexed.getBody()).containsExactly(expectedProjection);
+          assertThat(indexed.getBody()).contains(expectedProjection);
         });
   }
 
@@ -162,6 +201,24 @@ final class ListingWriteAndSyncTest {
     assertThat(created).isEqualTo(expected);
     assertThat(actual.getHeaders().getLocation())
         .isEqualTo(URI.create("/listings/" + expected.id()));
+    return expected;
+  }
+
+  private static Listing verifyUpdatedListing(ResponseEntity<Listing> actual, Listing original) {
+    assertThat(actual.getStatusCode()).isEqualTo(OK);
+    var expected =
+        new Listing(
+            original.id(),
+            original.createdAt(),
+            NOW,
+            original.sellerId(),
+            "Mountain touring bicycle",
+            "Serviced and ready to ride",
+            23456,
+            Currency.getInstance("USD"),
+            ListingStatus.AVAILABLE,
+            2);
+    assertThat(actual.getBody()).isEqualTo(expected);
     return expected;
   }
 }

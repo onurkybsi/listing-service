@@ -1,22 +1,16 @@
 package com.onurkayabasi.listingservice;
 
 import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Listings.LISTINGS;
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Outbox.OUTBOX;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
-import static java.time.Duration.ofMillis;
-import static java.time.Duration.ofSeconds;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 import static org.springframework.http.HttpStatus.CREATED;
 import static org.springframework.http.HttpStatus.OK;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import com.onurkayabasi.listingservice.domain.Listing;
-import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
-import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
 import com.onurkayabasi.listingservice.domain.ListingStatus;
+import com.onurkayabasi.listingservice.support.ElasticsearchTestSupport;
 import com.onurkayabasi.listingservice.support.PostgresqlTestSupport;
 import com.onurkayabasi.listingservice.support.WithDebezium;
 import com.onurkayabasi.listingservice.support.WithElasticsearch;
@@ -30,7 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 @WithDebezium
@@ -38,17 +31,22 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(classes = ListingServiceApplication.class, webEnvironment = RANDOM_PORT)
 @Tag("e2e")
 final class ListingWriteAndSyncTest {
+  @Autowired private ElasticsearchTestSupport elasticsearch;
   @Autowired private JsonMapper jsonMapper;
+  private ListingApi listingApi;
+  private ListingOutboxAssertions outbox;
 
   @Value("${local.server.port}")
   private int port;
 
   @Autowired private PostgresqlTestSupport postgres;
-  private RestClient restClient;
+  private ListingSearchAssertions search;
 
   @BeforeEach
   void setUp() {
-    restClient = RestClient.create("http://localhost:" + port);
+    listingApi = new ListingApi(port);
+    outbox = new ListingOutboxAssertions(jsonMapper, postgres);
+    search = new ListingSearchAssertions(elasticsearch, listingApi);
   }
 
   @Test
@@ -62,9 +60,9 @@ final class ListingWriteAndSyncTest {
     // then
     var expected = verifyCreatedListing(actual, sellerId);
     verifyListingPersisted(expected);
-    verifyOutboxPersisted(expected);
-    verifyReadListing(expected);
-    verifySearchSynchronized(expected);
+    outbox.verifyPayload(expected);
+    assertThat(listingApi.read(expected.id())).isEqualTo(expected);
+    search.verifyAvailable(expected, "mountain");
   }
 
   @Test
@@ -72,56 +70,28 @@ final class ListingWriteAndSyncTest {
     // given
     var sellerId = randomUUID();
     var original = verifyCreatedListing(createListing(sellerId), sellerId);
-    verifySearchSynchronized(original);
+    search.verifyAvailable(original, "mountain");
 
     // when
-    var actual = updateListing(original.id(), sellerId);
+    var actual =
+        listingApi.update(
+            original.id(),
+            sellerId,
+            new ListingApi.ListingRequest(
+                "Mountain touring bicycle", "Serviced and ready to ride", 23456, "USD"));
 
     // then
     var expected = verifyUpdatedListing(actual, original);
     verifyListingPersisted(expected);
-    verifyOutboxPersisted(original);
-    verifyOutboxPersisted(expected);
-    verifyReadListing(expected);
-    verifySearchSynchronized(expected);
+    outbox.verifyPayload(original);
+    outbox.verifyPayload(expected);
+    assertThat(listingApi.read(expected.id())).isEqualTo(expected);
+    search.verifyAvailable(expected, "mountain");
   }
 
   private ResponseEntity<Listing> createListing(UUID sellerId) {
-    return restClient
-        .post()
-        .uri("/listings")
-        .header("X-User-Id", sellerId.toString())
-        .contentType(APPLICATION_JSON)
-        .body(
-            """
-            {
-              "title": "Mountain bicycle",
-              "description": "Used once",
-              "price": 12345,
-              "currency": "EUR"
-            }
-            """)
-        .retrieve()
-        .toEntity(Listing.class);
-  }
-
-  private ResponseEntity<Listing> updateListing(UUID id, UUID sellerId) {
-    return restClient
-        .put()
-        .uri("/listings/{id}", id)
-        .header("X-User-Id", sellerId.toString())
-        .contentType(APPLICATION_JSON)
-        .body(
-            """
-            {
-              "title": "Mountain touring bicycle",
-              "description": "Serviced and ready to ride",
-              "price": 23456,
-              "currency": "USD"
-            }
-            """)
-        .retrieve()
-        .toEntity(Listing.class);
+    return listingApi.create(
+        sellerId, new ListingApi.ListingRequest("Mountain bicycle", "Used once", 12345, "EUR"));
   }
 
   private void verifyListingPersisted(Listing expected) {
@@ -141,46 +111,6 @@ final class ListingWriteAndSyncTest {
     assertThat(actual.getCurrency()).isEqualTo(expected.currency().getCurrencyCode());
     assertThat(actual.getStatus().getLiteral()).isEqualTo(expected.status().name());
     assertThat(actual.getVersion()).isEqualTo(expected.version());
-  }
-
-  private void verifyOutboxPersisted(Listing expected) {
-    var actual =
-        postgres
-            .dslContext()
-            .selectFrom(OUTBOX)
-            .where(OUTBOX.AGGREGATE_ID.eq(expected.id()))
-            .and("payload -> 'payload' ->> 'version' = ?", Long.toString(expected.version()))
-            .fetchSingle();
-    assertThat(actual.getId()).isNotNull();
-    assertThat(actual.getCreatedAt()).isEqualTo(expected.updatedAt());
-    assertThat(actual.getAggregateId()).isEqualTo(expected.id());
-    assertThat(actual.getAggregateType()).isEqualTo(Listing.class.getSimpleName());
-    assertThat(actual.getEventType()).isEqualTo("listing-changed.v1");
-    var expectedEvent = ListingChangedEvent.from(actual.getId(), expected);
-    assertThat(jsonMapper.readValue(actual.getPayload().data(), ListingChangedEvent.class))
-        .isEqualTo(expectedEvent);
-  }
-
-  private void verifyReadListing(Listing expected) {
-    assertThat(restClient.get().uri("/listings/{id}", expected.id()).retrieve().body(Listing.class))
-        .isEqualTo(expected);
-  }
-
-  private void verifySearchSynchronized(Listing expected) {
-    var expectedProjection = ListingSearchProjection.from(expected);
-    await()
-        .atMost(ofSeconds(60))
-        .pollInterval(ofMillis(200))
-        .untilAsserted(() -> {
-          var indexed =
-              restClient
-                  .get()
-                  .uri("/listings/search?query=mountain&limit=10")
-                  .retrieve()
-                  .toEntity(ListingSearchProjection[].class);
-          assertThat(indexed.getStatusCode()).isEqualTo(OK);
-          assertThat(indexed.getBody()).contains(expectedProjection);
-        });
   }
 
   private static Listing verifyCreatedListing(ResponseEntity<Listing> actual, UUID sellerId) {

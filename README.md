@@ -485,8 +485,16 @@ starts the complete Spring application on a random HTTP port with isolated
 PostgreSQL, Kafka, Debezium Connect and Elasticsearch containers. Its two tests
 create and update available listings through HTTP, directly verify all listing
 columns and the outbox event (including its JSON snapshot) in PostgreSQL, check the
-read API, and wait up to 60 seconds for the expected projection through the search API.
-Each step is expressed as a private helper in the test. It uses the real outbox,
+read API, and wait up to 60 seconds for the expected projection through both search
+and autocomplete APIs.
+Scenario-specific assertions remain in the test, while package-private helpers in
+`src/e2eTest/java` share listing HTTP calls (`ListingApi`), outbox
+snapshot/history assertions (`ListingOutboxAssertions`), and search polling
+(`ListingSearchAssertions`) with `ConcurrentReservationsTest`. `ListingApi` creates
+one HTTP client per test from the random server port with a 30-second read timeout;
+`ListingApi` owns all HTTP calls for creating, reading, updating, reserving and
+searching listings. `ListingSearchAssertions` uses it for search and autocomplete
+requests while retaining polling and response assertions. It uses the real outbox,
 CDC and Kafka consumer flow without mocks,
 direct Kafka publication or a forced Elasticsearch refresh. The update test first
 waits for the initial projection, then verifies changed fields at version 2 and both
@@ -504,6 +512,8 @@ Conflict responses must include problem details identifying the unavailable list
 The read API verifies the complete persisted listing snapshot, including its version.
 Database assertions verify reservation history and the complete
 set of outbox snapshots, including release and replacement versions for expiry.
+The shared outbox assertions verify event metadata and complete JSON snapshots;
+history checks also reject missing, duplicate, or additional events.
 The retry must preserve the reservation, timestamps, location, listing version
 and event count.
 
@@ -511,8 +521,8 @@ These reservation tests set `test.clock.adjustable=true` for an adjustable clock
 and disable scheduled expiration so expiry is exercised by incoming requests.
 They advance time by five minutes for retries and to the original expiry instant
 for replacement, without waiting 15 minutes. Search assertions wait for the final
-`RESERVED` document version in Elasticsearch and exclusion from both HTTP search
-endpoints, using the real CDC and consumer pipeline without forcing a refresh.
+`RESERVED` document version in Elasticsearch and exclusion from the HTTP autocomplete
+endpoint, using the real CDC and consumer pipeline without forcing a refresh.
 Each wait has a deadline; the tests do not assume which competing buyer wins.
 Run only these three scenarios with:
 

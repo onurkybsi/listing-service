@@ -1,26 +1,17 @@
 package com.onurkayabasi.listingservice;
 
-import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Outbox.OUTBOX;
 import static com.onurkayabasi.listingservice.adapter.persistence.jooq.tables.Reservations.RESERVATIONS;
 import static com.onurkayabasi.listingservice.fixture.Fixtures.NOW;
-import static java.time.Duration.ofMillis;
-import static java.time.Duration.ofSeconds;
 import static java.util.UUID.randomUUID;
 import static java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.CREATED;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
 
-import co.elastic.clients.json.JsonData;
 import com.onurkayabasi.listingservice.domain.Listing;
-import com.onurkayabasi.listingservice.domain.ListingChangedEvent;
-import com.onurkayabasi.listingservice.domain.ListingSearchProjection;
-import com.onurkayabasi.listingservice.domain.ListingStatus;
 import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.support.AdjustableClock;
@@ -32,7 +23,6 @@ import java.net.URI;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,8 +32,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 @WithDebezium
@@ -53,35 +41,32 @@ import tools.jackson.databind.json.JsonMapper;
     webEnvironment = RANDOM_PORT,
     properties = {"scheduling.reservation-expiration.enabled=false", "test.clock.adjustable=true"})
 @Tag("e2e")
-@SuppressWarnings("null")
 final class ConcurrentReservationsTest {
   @Autowired private AdjustableClock clock;
   @Autowired private ElasticsearchTestSupport elasticsearch;
   @Autowired private JsonMapper jsonMapper;
+  private ListingApi listingApi;
+  private ListingOutboxAssertions outbox;
 
   @Value("${local.server.port}")
   private int port;
 
   @Autowired private PostgresqlTestSupport postgres;
-  private RestClient restClient;
+  private ListingSearchAssertions search;
 
   @BeforeEach
   void setUp() {
     clock.setInstant(NOW.toInstant());
-    var requestFactory = new JdkClientHttpRequestFactory();
-    requestFactory.setReadTimeout(ofSeconds(30));
-    restClient =
-        RestClient.builder()
-            .baseUrl("http://localhost:" + port)
-            .requestFactory(requestFactory)
-            .build();
+    listingApi = new ListingApi(port);
+    outbox = new ListingOutboxAssertions(jsonMapper, postgres);
+    search = new ListingSearchAssertions(elasticsearch, listingApi);
   }
 
   @Test
   void should_ReserveForOnlyOneBuyer_When_DifferentBuyersCompete() throws Exception {
     // given
     var listing = createListing();
-    verifySearchAvailable(listing);
+    search.verifyAvailable(listing, listing.title());
 
     // when
     var actual = compete(listing.id());
@@ -90,21 +75,22 @@ final class ConcurrentReservationsTest {
     var expectedReservation = verifyResponses(actual, listing.id());
     verifyReservationsPersisted(expectedReservation);
     var expectedListing = listing.reserve(NOW);
-    verifyListingAndOutboxEntries(expectedListing, listing, expectedListing);
-    verifySearchReserved(expectedListing);
+    assertThat(listingApi.read(expectedListing.id())).isEqualTo(expectedListing);
+    outbox.verifyHistory(listing.id(), listing, expectedListing);
+    search.verifyReserved(expectedListing, expectedListing.title());
   }
 
   @Test
   void should_ReturnExistingReservation_When_BuyerRetries() {
     // given
     var listing = createListing();
-    var originalResponse = reserve(listing.id(), randomUUID());
+    var originalResponse = listingApi.reserve(listing.id(), randomUUID());
     assertThat(originalResponse.getStatusCode()).isEqualTo(CREATED);
     var originalBody = jsonMapper.readValue(originalResponse.getBody(), Reservation.class);
     clock.setInstant(NOW.plusMinutes(5).toInstant());
 
     // when
-    var actual = reserve(listing.id(), originalBody.buyerId());
+    var actual = listingApi.reserve(listing.id(), originalBody.buyerId());
 
     // then
     assertThat(actual.getStatusCode()).isEqualTo(CREATED);
@@ -113,8 +99,9 @@ final class ConcurrentReservationsTest {
     assertThat(jsonMapper.readValue(actual.getBody(), Reservation.class)).isEqualTo(originalBody);
     verifyReservationsPersisted(originalBody);
     var expectedListing = listing.reserve(NOW);
-    verifyListingAndOutboxEntries(expectedListing, listing, expectedListing);
-    verifySearchReserved(expectedListing);
+    assertThat(listingApi.read(expectedListing.id())).isEqualTo(expectedListing);
+    outbox.verifyHistory(listing.id(), listing, expectedListing);
+    search.verifyReserved(expectedListing, expectedListing.title());
   }
 
   @Test
@@ -122,12 +109,12 @@ final class ConcurrentReservationsTest {
       throws Exception {
     // given
     var listing = createListing();
-    verifySearchAvailable(listing);
-    var originalResponse = reserve(listing.id(), randomUUID());
+    search.verifyAvailable(listing, listing.title());
+    var originalResponse = listingApi.reserve(listing.id(), randomUUID());
     assertThat(originalResponse.getStatusCode()).isEqualTo(CREATED);
     var originalBody = jsonMapper.readValue(originalResponse.getBody(), Reservation.class);
     var firstReserved = listing.reserve(NOW);
-    verifySearchReserved(firstReserved);
+    search.verifyReserved(firstReserved, firstReserved.title());
     clock.setInstant(originalBody.expiresAt().toInstant()); // Reservation expired.
 
     // when
@@ -140,58 +127,27 @@ final class ConcurrentReservationsTest {
     verifyReservationsPersisted(originalBody.expire(originalBody.expiresAt()), expectedReservation);
     var released = firstReserved.release(originalBody.expiresAt());
     var secondReserved = released.reserve(originalBody.expiresAt());
-    verifyListingAndOutboxEntries(secondReserved, listing, firstReserved, released, secondReserved);
-    verifySearchReserved(secondReserved);
+    assertThat(listingApi.read(secondReserved.id())).isEqualTo(secondReserved);
+    outbox.verifyHistory(listing.id(), listing, firstReserved, released, secondReserved);
+    search.verifyReserved(secondReserved, secondReserved.title());
   }
 
   private Listing createListing() {
     var actual =
-        restClient
-            .post()
-            .uri("/listings")
-            .header("X-User-Id", randomUUID().toString())
-            .contentType(APPLICATION_JSON)
-            .body(
-                Map.of(
-                    "title",
-                    "Bicycle" + randomUUID().toString().replace("-", ""),
-                    "description",
-                    "Used once",
-                    "price",
-                    12345,
-                    "currency",
-                    "EUR"))
-            .retrieve()
-            .toEntity(Listing.class);
-    assert actual.getStatusCode() == CREATED;
-    assert actual.getBody() != null;
+        listingApi.create(
+            randomUUID(),
+            new ListingApi.ListingRequest(
+                "Bicycle" + randomUUID().toString().replace("-", ""), "Used once", 12345, "EUR"));
+    assertThat(actual.getStatusCode()).isEqualTo(CREATED);
+    assertThat(actual.getBody()).isNotNull();
     return actual.getBody();
-  }
-
-  private void verifySearchAvailable(Listing listing) {
-    await()
-        .atMost(ofSeconds(60))
-        .pollInterval(ofMillis(200))
-        .untilAsserted(() -> {
-          var expected = ListingSearchProjection.from(listing);
-          assertThat(search("search", listing.title())).contains(expected);
-          assertThat(search("autocomplete", listing.title())).contains(expected);
-        });
-  }
-
-  private ListingSearchProjection[] search(String endpoint, String query) {
-    return restClient
-        .get()
-        .uri("/listings/{endpoint}?query={query}&limit=10", endpoint, query)
-        .retrieve()
-        .body(ListingSearchProjection[].class);
   }
 
   private List<ResponseEntity<String>> compete(UUID listingId) throws Exception {
     try (var executor = newVirtualThreadPerTaskExecutor()) {
       var requests = new ArrayList<Callable<ResponseEntity<String>>>();
       for (var i = 0; i < 10; i++) {
-        requests.add(() -> reserve(listingId, randomUUID()));
+        requests.add(() -> listingApi.reserve(listingId, randomUUID()));
       }
       var responses = new ArrayList<ResponseEntity<String>>();
       for (var response : executor.invokeAll(requests, 30, SECONDS)) {
@@ -199,16 +155,6 @@ final class ConcurrentReservationsTest {
       }
       return responses;
     }
-  }
-
-  private ResponseEntity<String> reserve(UUID listingId, UUID buyerId) {
-    return restClient
-        .post()
-        .uri("/listings/{id}/reservations", listingId)
-        .header("X-User-Id", buyerId.toString())
-        .retrieve()
-        .onStatus(status -> status.value() == 409, (request, httpResponse) -> {})
-        .toEntity(String.class);
   }
 
   private Reservation verifyResponses(List<ResponseEntity<String>> responses, UUID listingId) {
@@ -270,64 +216,5 @@ final class ConcurrentReservationsTest {
                     record.getExpiresAt(),
                     ReservationStatus.valueOf(record.getStatus().getLiteral())));
     assertThat(actual).containsExactlyInAnyOrder(expected);
-  }
-
-  private void verifyListingAndOutboxEntries(
-      Listing expected, Listing... expectedOutboxPayloadResources) {
-    // Verify listing:
-    var actualListing =
-        restClient.get().uri("/listings/{id}", expected.id()).retrieve().body(Listing.class);
-    assertThat(actualListing).isEqualTo(expected);
-    // Verify outbox:
-    var entries =
-        postgres
-            .dslContext()
-            .selectFrom(OUTBOX)
-            .where(OUTBOX.AGGREGATE_ID.eq(expected.id()))
-            .fetch();
-    assertThat(entries).hasSize(expectedOutboxPayloadResources.length);
-    // Verify outbox values other than the payload:
-    assertThat(entries)
-        .allSatisfy(event -> {
-          var payload = jsonMapper.readValue(event.getPayload().data(), ListingChangedEvent.class);
-          assertThat(payload.id()).isEqualTo(event.getId());
-          assertThat(payload.occurredAt()).isEqualTo(event.getCreatedAt());
-          assertThat(event.getAggregateType()).isEqualTo("Listing");
-          assertThat(event.getEventType()).isEqualTo("listing-changed.v1");
-        });
-    // Verify outbox payloads:
-    assertThat(
-            entries.map(event ->
-                jsonMapper.readValue(event.getPayload().data(), ListingChangedEvent.class)))
-        .extracting(ListingChangedEvent::payload)
-        .containsExactlyInAnyOrderElementsOf(
-            List.of(expectedOutboxPayloadResources).stream()
-                .map(r -> ListingChangedEvent.from(randomUUID(), r).payload())
-                .toList());
-  }
-
-  private void verifySearchReserved(Listing expected) {
-    await()
-        .atMost(ofSeconds(60))
-        .pollInterval(ofMillis(200))
-        .untilAsserted(() -> {
-          // Absence alone could pass before the reservation event has reached Elasticsearch.
-          var indexed =
-              elasticsearch
-                  .client()
-                  .get(
-                      request -> request.index("listings-v1").id(expected.id().toString()),
-                      JsonData.class);
-          assertThat(indexed.found()).isTrue();
-          var source = indexed.source().toJson().asJsonObject();
-          assertThat(source.getString("status")).isEqualTo(ListingStatus.RESERVED.name());
-          assertThat(source.getJsonNumber("version").longValue()).isEqualTo(expected.version());
-          assertThat(search("search", expected.title()))
-              .extracting(ListingSearchProjection::id)
-              .doesNotContain(expected.id()); // As it is not AVALIABLE anymore
-          assertThat(search("autocomplete", expected.title()))
-              .extracting(ListingSearchProjection::id)
-              .doesNotContain(expected.id()); // As it is not AVALIABLE anymore
-        });
   }
 }

@@ -13,4 +13,9 @@ public interface ListingRepository {
   Optional<Listing> findByForUpdate(UUID id);
 
   void update(Listing listing);
+
+  /**
+   * Updates the listing only if its expected version matches; returns false when no row matches.
+   */
+  boolean update(Listing listing, long expectedVersion);
 }

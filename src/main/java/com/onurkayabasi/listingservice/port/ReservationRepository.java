@@ -12,7 +12,12 @@ public interface ReservationRepository {
 
   void update(Reservation reservation);
 
-  /** Finds the ACTIVE hold, including one pending expiry cleanup. Requires the listing lock. */
+  /**
+   * Finds the {@code ACTIVE} reservation, including one pending expiry cleanup.
+   *
+   * <p>Callers updating it must first acquire the listing lock or successfully update the listing
+   * with a version comparison. Unlocked reads can race with listing transitions.
+   */
   Optional<Reservation> findActiveBy(UUID listingId);
 
   /**

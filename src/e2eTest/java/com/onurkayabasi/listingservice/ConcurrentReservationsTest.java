@@ -194,7 +194,7 @@ final class ConcurrentReservationsTest {
           assertThat(body.path("status").asInt()).isEqualTo(409);
           assertThat(body.path("title").asString()).isEqualTo("Conflict");
           assertThat(body.path("detail").asString())
-              .isEqualTo("Listing is not available: " + listingId);
+              .isIn("Listing is not available: " + listingId, "Listing has changed: " + listingId);
         });
     return expected;
   }

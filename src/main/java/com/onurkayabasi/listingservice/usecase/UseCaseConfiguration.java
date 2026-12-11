@@ -12,6 +12,8 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 final class UseCaseConfiguration {
+  private UseCaseConfiguration() {}
+
   @Bean
   static CancelReservation cancelReservation(
       ListingRepository listings,
@@ -74,6 +76,16 @@ final class UseCaseConfiguration {
       Clock clock,
       TransactionalExecutor transactions) {
     return new ReserveListing(listings, outbox, reservations, clock, transactions);
+  }
+
+  @Bean
+  static ReserveListingV2 reserveListingV2(
+      ListingRepository listings,
+      OutboxRepository outbox,
+      ReservationRepository reservations,
+      Clock clock,
+      TransactionalExecutor transactions) {
+    return new ReserveListingV2(listings, outbox, reservations, clock, transactions);
   }
 
   @Bean

@@ -12,7 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.domain.ReservationStatus;
 import com.onurkayabasi.listingservice.usecase.CancelReservation;
-import com.onurkayabasi.listingservice.usecase.ReserveListing;
+import com.onurkayabasi.listingservice.usecase.ReserveListingV2;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -35,7 +35,7 @@ final class ReservationControllerIntegrationTest {
       UUID.fromString("00000000-0000-0000-0000-000000000004");
 
   @MockitoBean private CancelReservation cancelReservation;
-  @MockitoBean private ReserveListing reserveListing;
+  @MockitoBean private ReserveListingV2 reserveListing;
   @Autowired private MockMvc underTest;
 
   @Nested
@@ -44,7 +44,7 @@ final class ReservationControllerIntegrationTest {
     void should_ReturnCreated_When_ListingIsReserved() throws Exception {
       // given
       var reservation = reservation(ReservationStatus.ACTIVE);
-      when(reserveListing.execute(any())).thenReturn(new ReserveListing.Result(reservation));
+      when(reserveListing.execute(any())).thenReturn(new ReserveListingV2.Result(reservation));
 
       // when
       var actual =
@@ -54,7 +54,7 @@ final class ReservationControllerIntegrationTest {
               .andReturn();
 
       // then
-      var expected = new ReserveListing.Command(LISTING_ID, BUYER_ID);
+      var expected = new ReserveListingV2.Command(LISTING_ID, BUYER_ID);
       assertThat(actual.getResponse().getStatus()).isEqualTo(201);
       assertThat(actual.getResponse().getHeader("Location"))
           .isEqualTo("/listings/" + LISTING_ID + "/reservations/" + RESERVATION_ID);

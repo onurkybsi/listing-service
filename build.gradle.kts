@@ -97,6 +97,7 @@ tasks.register<Test>("databaseTest") {
   testClassesDirs = sourceSets.test.get().output.classesDirs
   classpath = sourceSets.test.get().runtimeClasspath
   useJUnitPlatform { includeTags("database") }
+  systemProperty("user.timezone", "UTC")
   shouldRunAfter(tasks.test)
 }
 

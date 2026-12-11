@@ -2,7 +2,7 @@ package com.onurkayabasi.listingservice.entrypoint.http;
 
 import com.onurkayabasi.listingservice.domain.Reservation;
 import com.onurkayabasi.listingservice.usecase.CancelReservation;
-import com.onurkayabasi.listingservice.usecase.ReserveListing;
+import com.onurkayabasi.listingservice.usecase.ReserveListingV2;
 import java.net.URI;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/listings/{listingId}/reservations")
 final class ReservationController {
   private final CancelReservation cancelReservation;
-  private final ReserveListing reserveListing;
+  private final ReserveListingV2 reserveListing;
 
-  ReservationController(CancelReservation cancelReservation, ReserveListing reserveListing) {
+  ReservationController(CancelReservation cancelReservation, ReserveListingV2 reserveListing) {
     this.cancelReservation = cancelReservation;
     this.reserveListing = reserveListing;
   }
@@ -28,7 +28,7 @@ final class ReservationController {
   ResponseEntity<Reservation> create(
       @PathVariable UUID listingId, @RequestHeader("X-User-Id") UUID userId) {
     var reservation =
-        reserveListing.execute(new ReserveListing.Command(listingId, userId)).reservation();
+        reserveListing.execute(new ReserveListingV2.Command(listingId, userId)).reservation();
     return ResponseEntity.created(
             URI.create("/listings/" + listingId + "/reservations/" + reservation.id()))
         .body(reservation);

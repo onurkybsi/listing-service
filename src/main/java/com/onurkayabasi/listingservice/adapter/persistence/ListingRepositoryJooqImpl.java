@@ -66,4 +66,20 @@ final class ListingRepositoryJooqImpl implements ListingRepository {
       throw new IllegalStateException("Listing update did not affect one row: " + listing.id());
     }
   }
+
+  @Override
+  public boolean update(Listing listing, long expectedVersion) {
+    return dsl.update(LISTINGS)
+            .set(LISTINGS.UPDATED_AT, listing.updatedAt())
+            .set(LISTINGS.TITLE, listing.title())
+            .set(LISTINGS.DESCRIPTION, listing.description())
+            .set(LISTINGS.PRICE, listing.price())
+            .set(LISTINGS.CURRENCY, listing.currency().getCurrencyCode())
+            .set(LISTINGS.STATUS, ListingStatus.valueOf(listing.status().name()))
+            .set(LISTINGS.VERSION, listing.version())
+            .where(LISTINGS.ID.eq(listing.id()))
+            .and(LISTINGS.VERSION.eq(expectedVersion))
+            .execute()
+        == 1;
+  }
 }

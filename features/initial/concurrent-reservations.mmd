@@ -6,22 +6,18 @@ sequenceDiagram
 
   A->>API: Reserve listing
   B->>API: Reserve same listing
-  API->>DB: Begin transaction A and lock listing
-  API->>DB: Begin transaction B and wait for same lock
-
-  API->>DB: A checks availability and reservation expiry
-  opt Previous reservation has expired
-    API->>DB: Expire old reservation and release listing
-    API->>DB: Save release event in outbox
-  end
-  API->>DB: Create 15-minute reservation and mark listing RESERVED
-  API->>DB: Save reservation event in outbox and commit A
+  API->>DB: Read AVAILABLE listing for A and B
+  API->>DB: Begin transaction A and update to RESERVED if version matches
+  API->>DB: Begin transaction B and attempt the same conditional update
+  Note over API,DB: Update acquire write locks. B waits for A to commit
+  API->>DB: Insert A's 15-minute reservation
+  API->>DB: Insert ListingChangedEvent in outbox and commit A
   API-->>A: Reservation confirmed
 
-  Note over API,DB: B acquires the lock after A commits
-  API->>DB: B rechecks availability and expiry
-  API->>DB: Listing is still reserved by A, roll back B
+  API->>DB: B's expected version no longer matches. Roll back B
   API-->>B: Reservation conflict
 
   Note over API,DB: At most one active reservation per listing
   Note over A,API: Same-buyer retries return the unexpired reservation without extending it
+  Note over A,API: Other buyers reading an unexpired reservation rejected without an explicit lock
+  Note over A,API: Expired reservations replaced with a new reservation, expiry and replacement in one transaction with both outbox events

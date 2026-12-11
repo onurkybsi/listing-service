@@ -1,8 +1,23 @@
 # Listing Service
 
-A marketplace listing service that synchronizes listing changes from PostgreSQL to
-Elasticsearch so available listings can be searched. The project explores reliable
-search synchronization, safe concurrent reservations, and scalability under load.
+An experimental service built to explore reliable PostgreSQL-to-Elasticsearch
+synchronization and reservation handling under high contention. Listing updates and
+competing buyers’ reservation requests serve as practical examples of these problems.
+
+The project focuses on two questions:
+
+- **How can PostgreSQL changes reliably reach Elasticsearch?** Listing changes and
+  outbox events are committed in the same database transaction. Debezium forwards
+  the events to Kafka, and a consumer applies versioned listing snapshots to
+  Elasticsearch. This flow explores eventual consistency, retries, and protection
+  against duplicate or out-of-order events.
+- **How can many buyers compete for one listing safely?** PostgreSQL remains the
+  source of truth for reservations, even when search results are stale. The project
+  explores row locking and optimistic concurrency control, along with reservation
+  retries, cancellation, and expiration.
+
+The service is a learning and experimentation project, with scope centered on
+these consistency and concurrency problems rather than a complete marketplace.
 
 ## Tech Stack
 

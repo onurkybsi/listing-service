@@ -1,265 +1,175 @@
 # Initial implementation tasks
 
-Implement the six diagrams in this folder through small, separately reviewable
-changes. Each checkbox includes relevant tests. **Implement and review the flows
-against abstractions first; add infrastructure adapters afterward.** Leave payload
-details, library versions and tuning choices for implementation.
+Implement the six diagrams in this folder in reviewable changes: application flows
+against interfaces first, then infrastructure adapters. Checked tasks describe
+implemented scope; remaining system verification is tracked in T22 and T29–T32.
+Task IDs are stable; T16 (index rebuild) was removed from scope.
 
 ## Git and review workflow
 
-- Initialize a Git repository in `listing-service-es` before implementation.
-- Complete one task at a time, run relevant checks, and present its changes and
-  results for review. Wait for explicit approval before committing that task.
-- Make one commit per approved task, including its task ID in the commit message
-  and marking its checkbox complete. Do not combine unrelated task changes.
-- Include the existing diagrams and task plan in a separate initial documentation
-  commit, also subject to approval. Do not push without a separate request.
+- Present each task's changes and relevant check results for review.
+- Wait for explicit approval before committing; include the task ID and update its
+  checkbox. Keep unrelated changes separate. Push only when requested.
 
 ## Essentials
 
-- **Stack:** Java 27, Gradle wrapper, Spring Boot, Spotless, **Flyway migrations**
-  and **jOOQ for PostgreSQL**.
-- **Schema ownership:** versioned Flyway SQL migrations are the source of truth for
-  the database schema. Generate jOOQ classes from a clean PostgreSQL database after
-  applying those migrations; keep generation reproducible without a running
-  application or access to a shared database.
-- **Flow-first design:** domain models and application flows use plain Java and
-  interfaces. Introduce each interface when needed; avoid speculative abstractions.
-- **Persistence boundary:** a flow may call `ListingRepository.findByForUpdate`
-  without implementing `ListingRepositoryJooqImpl` yet. Model transaction and time
-  requirements explicitly so adapters can preserve atomicity and expiry behavior.
-- **Transport boundary:** implement event handling without `@KafkaListener`, Kafka
-  records or offset APIs. Add a thin Kafka adapter later. Keep Spring transaction,
-  scheduling and HTTP concerns outside application flows as well.
-- **Keep it lean:** one application contains the HTTP API, consumers and expiration
-  worker. Add libraries only when needed and follow the supplied Java/test conventions.
-  Generated jOOQ types stay inside persistence adapters.
-- **Local setup:** Compose runs the application, PostgreSQL, Kafka, Elasticsearch
-  and Debezium/Kafka Connect, using simple single-node services and persistent volumes.
-- **Business rules:** one item per listing; only one active reservation; 15-minute
-  holds; buyer cancellation; completion for a current active hold even after its
-  deadline, assuming payment is confirmed when `CompleteSale` is triggered; owner edits only while
-  available. Payment processing and the completion trigger are external assumptions;
-  no payment event is consumed. External identities; no accounts or waiting lists.
-- **Reliability:** PostgreSQL owns state. Every listing change and its append-only
-  outbox event commit together. Search is eventually consistent.
-- **Event contracts:** compatible changes stay in the same topic; breaking changes
-  use a new topic. Store the versioned contract in the outbox's `event_type` for
-  topic routing, and preserve the original topic in failure records and direct retry.
-  Events carry no schema version field; listing versions protect against stale updates.
+- **Stack:** Java 27, Gradle Kotlin DSL/wrapper, Spring Boot, Spotless, PostgreSQL,
+  Flyway and jOOQ.
+- **Schema:** Flyway SQL is authoritative. Generate jOOQ types under `build/` from
+  an isolated, freshly migrated PostgreSQL database before compilation. Keep
+  generated types inside persistence adapters and outside Spotless/manual edits.
+- **Boundaries:** plain Java flows use repository interfaces, `TransactionalExecutor`
+  and `Clock`. Keep HTTP, Kafka delivery policy, scheduling and Spring transactions
+  in entrypoints/adapters/wiring. Introduce abstractions and dependencies as needed.
+- **Runtime:** one application serves HTTP, consumes events and expires holds.
+  Compose provides persistent single-node infrastructure; `run-local.sh` runs the
+  application through Gradle and starts Connect after migrations.
+- **Rules:** one item and at most one active reservation per listing; 15-minute
+  holds; buyer-only cancellation; seller edits only when available, including after
+  expiring an old hold. Completion accepts the matching active hold even past its
+  deadline. Payment confirmation and its trigger are assumed; no payment consumer,
+  completion endpoint, accounts or waiting lists are in scope.
+- **Consistency:** PostgreSQL owns state. Listing changes and append-only outbox
+  events commit together; search is eventually consistent. HTTP reservation writes
+  use version checks; update, cancellation, completion and batch expiry use locks.
+- **Contracts:** outbox `event_type` identifies the versioned topic. Compatible
+  changes keep the topic; breaking changes use a new one. Preserve the original
+  topic in failure records and direct retries. Listing versions prevent stale
+  indexing; events have no separate schema-version field.
 
 ## 1. Foundation
 
-- [x] **T01 — Bootstrap the application.** Set up Java 27, Gradle and Spring Boot;
-  verify it builds and starts without external services.
-- [x] **T02 — Configure Spotless.** Add formatting commands and build-time checks.
+- [x] **T01 — Bootstrap the application.** Configure Java 27, Gradle and Spring Boot.
+- [x] **T02 — Configure Spotless.** Add formatting and build checks.
 - [x] **T03 — Define domain and event types.** Model listings, reservations and
-  states, plus an event carrying event identity and a dedicated payload containing
-  listing identity, listing version and the full search document.
-- [x] **T04 — Define transaction and time boundaries.** Make atomic operations and
-  expiry decisions expressible without database or Spring implementations.
+  states; events carry identity, listing version and a full search snapshot.
+- [x] **T04 — Define transaction and time boundaries.** Use `TransactionalExecutor`
+  and `Clock` without database or Spring dependencies in flows.
 
 ## 2. Application flows against interfaces
 
-Use mocks or small test doubles; do not implement database, Kafka or Elasticsearch
-adapters in this phase. Verify business decisions, transaction boundaries and call
-ordering here. Real locking and rollback guarantees are verified during integration.
+Verify decisions, transaction boundaries and call order with mocks/test doubles.
+Verify database locking and rollback separately in integration tests.
 
-- [x] **T05 — Create listings.** Introduce repository/outbox interfaces as needed;
-  save the listing and its initial event within one transaction boundary.
-- [x] **T06 — Read listings.** Retrieve authoritative details through the repository
-  interface and handle missing listings.
-- [x] **T07 — Update listings.** Request a listing lock, verify seller/availability,
-  update editable fields, increment version and append an event atomically.
-- [x] **T08 — Reserve listings.** Express locking, availability checks, existing-holder
-  retries and reservation creation through interfaces; keep state and event atomic.
-- [x] **T09 — Cancel reservations.** Verify the buyer and release the listing without
-  affecting another buyer's current hold.
-- [x] **T10 — Complete sales.** Assume the flow is triggered with reservation and
-  listing IDs after payment confirmation. Verify the current active hold regardless
-  of its expiry deadline, then atomically mark the reservation completed and listing sold and append its
-  event. No seller identity is required. The trigger is assumed; implementing a
-  payment confirmation consumer is outside scope.
-- [x] **T11 — Expire reservations.** Process a bounded skip-locked batch in one
-  transaction without a scheduler. Lock eligible listing and active reservation
-  pairs, and recheck expiry with the configured application clock after
-  locking. Reuse expiry writes in incoming operations so delayed cleanup cannot
-  block availability. Cancellation reports expiry after cleanup commits. Completion
-  succeeds while the matching hold remains active, even after its deadline. Batch
-  failures roll back all changes; real guarantees are tested in T22.
-- [x] **T12 — Implement autocomplete.** Accept validated, bounded requests; ask a
-  search repository interface for available listings matching title prefixes,
-  without typo correction. Controller validation is deferred to T17.
-- [x] **T13 — Implement fuzzy search.** Use the search interface for available
-  listings matching titles/descriptions with typo tolerance and ranking. Share
-  `SearchListings` with autocomplete, selecting behavior through its nested `Type`
-  enum while retaining separate endpoints and repository methods.
-- [x] **T14 — Implement event consumption.** Use `IndexListingChangedEvent` as the plain Java handler with
-  `ListingSearchRepository` for versioned indexing; treat applied or duplicate/older
-  results as successful completion and propagate indexing failures as exceptions.
-- [x] **T15 — Define failure and retry flows.** Use generic `FailedEvent<T>` records
-  and `RecordFailedEvent<T>` with a shared failure repository, backed by PostgreSQL
-  in T19/T20 and shown in the ERD. Processing flows propagate every exception;
-  the T27 Kafka error handler owns classification, retries and acknowledgment.
-  It retries `RetryableException` up to a configurable limit, then records the
-  failure. Permanent and unexpected processing exceptions are recorded immediately.
-  Acknowledgment is allowed only after durable recording succeeds; recording
-  failures prevent acknowledgment. Preserve original topic/contract
-  identity. Retry selected failures directly through the shared processing
-  operation, returning its outcome or propagating failure to the operator;
-  retain the failure record and do not republish to Kafka.
+- [x] **T05 — Create listings.** Insert the listing and initial outbox event atomically.
+- [x] **T06 — Read listings.** Read authoritative details or report not found.
+- [x] **T07 — Update listings.** Lock, check seller and availability, expire an old
+  hold if needed, then update fields/version and append events atomically.
+- [x] **T08 — Reserve listings.** HTTP uses `ReserveListingV2`: read availability,
+  conditionally update the expected version, and insert a 15-minute hold and event
+  atomically. Return an existing unexpired hold to its buyer without extending it;
+  replace expired holds atomically with expiry and reservation events. Competing
+  version changes return conflict. The original locking `ReserveListing` remains.
+- [x] **T09 — Cancel reservations.** Lock and verify the current hold and buyer;
+  cancel and release atomically. For an expired hold, commit expiry/release before
+  reporting conflict. Never cancel a replacement hold.
+- [x] **T10 — Complete sales.** Given listing/reservation IDs and assumed payment
+  confirmation, lock and verify the matching active hold, then complete it, sell
+  the listing and append an event atomically, regardless of its deadline.
+- [x] **T11 — Expire reservations.** Process one bounded skip-locked batch in a
+  transaction, locking listing/reservation pairs and rechecking expiry with `Clock`
+  after locking. Roll back the whole batch on failure. Incoming reserve, update and
+  cancel operations also handle expired holds; completion follows T10.
+- [x] **T12 — Implement autocomplete.** Query available title prefixes without typo
+  correction through the search interface; validate requests at HTTP entrypoints.
+- [x] **T13 — Implement fuzzy search.** Rank available title/description matches with
+  typo tolerance. Share `SearchListings` and its `Type` enum with autocomplete;
+  retain separate endpoints and repository methods.
+- [x] **T14 — Implement event consumption.** `IndexListingChangedEvent` applies
+  versioned snapshots through the search interface. Applied, duplicate and older
+  events succeed; indexing failures propagate.
+- [x] **T15 — Define failure and retry flows.** Generic `RecordFailedEvent<T>` stores
+  the event, original topic and error. `RetryFailedEvent` directly invokes a supplied
+  processor once, returns its outcome or propagates failure, retains the record and
+  does not republish. Kafka delivery policy belongs to T27.
 
 ## 3. Adapters and integrations
 
-Add dependencies only as their adapters are implemented. Keep adapters thin and
-reuse the application flows rather than duplicating business rules.
-
 - [x] **T17 — Add HTTP adapters.** Expose listing create/read/update, reservation
-  create/cancel and separate autocomplete/search endpoints, with caller identity,
-  validation and consistent errors. The `CompleteSale` trigger is assumed, with no
-  payment confirmation consumer or completion endpoint required.
-  For operations requiring caller identity, read the user UUID from the custom
-  `X-User-Id` HTTP header and pass it as the seller or buyer ID to the use case.
-  Treat this header as the supplied identity without authentication or an HTTP
-  authorization layer. Keep existing use-case ownership and buyer checks.
-  Return HTTP 400 for a missing or malformed required user-ID header; read and
-  search endpoints do not require it.
-  Validate autocomplete inputs at the controller with Jakarta Bean Validation and
-  `@Validated`: nonblank query of at most 200 characters, stripped before command
-  conversion, and a result limit from 1 through 10 (default 10).
-  Apply the same query validation to fuzzy search, with a result limit from 1
-  through 100 (default 20).
-  Centralize mapping of exceptions thrown by use cases to HTTP status codes and
-  consistent error responses in a Spring `GlobalExceptionHandler` annotated with
-  `@RestControllerAdvice`, using `@ExceptionHandler` methods. Keep HTTP concerns
-  out of use cases and application exception types.
-  Add a separate integration test class for each controller, covering every
-  endpoint through the Spring HTTP stack with mocked use cases and no external
-  services. Verify success statuses and response bodies, header-to-command identity
-  mapping, missing and malformed headers, request-body/path/query validation,
-  search defaults and bounds, and query stripping. Verify invalid requests are
-  rejected before invoking use cases. Keep exception-mapping assertions in
-  `GlobalExceptionHandlerIntegrationTest`, using a dedicated test controller to
-  cover all mappings to HTTP statuses and error responses, including framework
-  binding/validation failures and unmapped exceptions. Name tests
-  `should_Return<HttpStatus>_When_<ExpectedCase>`.
-  Expose Swagger UI at `/swagger-ui.html`, backed by a checked-in `openapi.yml`
-  served at `/openapi.yml` as the API documentation source of truth. Document all
-  operations, supplied identity headers, request constraints, response schemas and
-  error contracts. Package UI assets locally and load the static contract without
-  generating a second specification from annotations. Keep the contract aligned
-  with HTTP changes.
-- [x] **T18 — Add PostgreSQL to Compose.** Include persistence, health checks and
-  logical replication support for Debezium.
-- [x] **T19 — Add Flyway migrations.** Add versioned SQL migrations under
-  `src/main/resources/db/migration` for the ERD tables and constraints, including
-  one active reservation per listing and the generic `failed_events` store with
-  its own UUID primary key, original contract topic, JSONB event payload and error
-  diagnostic. Place `created_at` and `updated_at` immediately
-  after each primary key, with no `updated_at` on the append-only outbox or
-  failed-event store. Configure
-  Flyway to apply migrations before database adapters are used, and verify migration
-  application and validation against a clean PostgreSQL database.
-- [x] **T20 — Generate jOOQ classes and implement repositories.** Add a repeatable
-  Gradle workflow that provisions an isolated PostgreSQL database, applies the Flyway
-  migrations from T19, and generates jOOQ classes from the resulting schema before
-  Java compilation. Use the same migrations for runtime and code generation; write
-  generated sources under the build directory and exclude them from manual edits
-  and Spotless formatting. Verify generation from a clean checkout, then implement
-  the listing, reservation, outbox and failed-event repository interfaces. The
-  outbox accepts generic `OutboxEntry` metadata and payloads, with aggregate
-  identity supplied by the caller rather than a listing foreign key. The
-  failed-event adapter generates record IDs and creation timestamps, preserves the
-  complete event and original contract topic, and uses the caller's transaction
-  without creating an independent transaction.
-  Include row locking and
-  skip-locked expiration claims that lock both listing and reservation rows and
-  exclude concurrently superseded holds.
-- [x] **T21 — Wire transaction adapters.** Ensure jOOQ repository and outbox
-  operations share one transaction and expiry reads the configured application
-  clock after locking.
-- [ ] **T22 — Verify database guarantees.** Test rollback, competing reservations and
-  cancellation/completion/expiry races using real PostgreSQL connections. Verify
-  disjoint skip-locked expiry batches, omission of concurrently superseded holds and
-  whole-batch rollback when a later expiration fails.
-- [x] **T23 — Add Kafka to Compose.** Use single-node KRaft mode, persistent storage,
-  and initialization for `listing-changed.v1` and Connect internal topics.
-- [x] **T24 — Add Debezium/Kafka Connect.** Automate outbox connector registration,
-  route by the stored versioned event contract and key events by listing ID. Verify
-  commit-only delivery and restart recovery.
-- [x] **T25 — Add Elasticsearch and its mapping.** Configure Compose persistence,
-  health checks and index initialization supporting prefix/fuzzy queries.
-- [x] **T26 — Implement Elasticsearch adapters.** Implement search and versioned
-  indexing interfaces; filter unavailable listings and prevent older events from
-  overwriting newer documents. Choose a client library where it adds value; a custom
-  HTTP client is not required. Keep client types behind the adapters and bound
-  request time. Accept partial matches for autocomplete and fuzzy search on query
-  timeouts or shard failures. The repository returns an incomplete indicator without
-  logging; `SearchListings` logs WARN for incomplete execution and discards the
-  indicator before returning matches to the controller. Both endpoints return
-  projection arrays without exposing an incomplete indicator, including when
-  partial matches are empty. Transport and total search failures
-  still propagate.
-- [x] **T27 — Add Kafka listener adapters.** Delegate listing changes directly to
-  `IndexListingChangedEvent`. Consume internally produced `ListingChangedEvent`
-  records directly, assuming valid payloads without duplicate DTO validation.
-  Scope the event deserializer to the listing listener's container factory; do
-  not configure a global default event type. Share the retry/error handler and
-  `FailedEventRecoverer` across listener factories. Recover arbitrary payloads via
-  `RecordFailedEvent<Object>` without requiring a shared event base type. Call
-  recording directly; its single INSERT uses JDBC auto-commit without an explicit
-  transaction wrapper.
-  Persist processing failures only in `failed_events`; no DLT topic is
-  required. Centralize delivery policy in a Kafka error handler, classifying
-  underlying application exceptions inside framework delivery wrappers: retry
-  `RetryableException` up to a configurable number of retries with a configurable
-  delay, then invoke `RecordFailedEvent` if processing still fails. Record permanent
-  and unexpected processing exceptions immediately, without processing retries.
-  Acknowledge recovered messages only after durable failure recording; recording failures must prevent
-  acknowledgment without log-only recovery or limits that silently skip records.
-  Implement bounded retry delays, cancellation and safe offset acknowledgment.
-  In the Kafka listener integration test, mock indexing and failure recording and
-  verify only event forwarding, configured retry attempts, recording after retry
-  exhaustion and immediate recording of non-retryable exceptions. Use an embedded
-  Kafka broker without a database or exact-offset assertions. The `CompleteSale`
-  trigger remains an assumption; no payment confirmation consumer is required.
-- [x] **T28 — Wire background expiration.** Schedule one bounded
-  `ExpireReservations` batch per run with a configurable positive batch size and
-  fixed delay, and allow scheduling to be disabled. Keep scheduling outside the
-  application flow and preserve its transaction and skip-locked behavior.
-  Log batch progress, possible backlog and failures so stalled processing can be
-  diagnosed. Failed runs must not prevent later scheduled attempts. Verify wiring,
-  configuration validation, delegation and recovery without external services.
+  create/cancel, autocomplete and fuzzy search. Writes use the trusted UUID
+  `X-User-Id` header without authentication; missing/malformed required headers
+  return 400. Read/search need no identity. Validate bodies, paths and queries at
+  entrypoints; centralize error mapping in `GlobalExceptionHandler`.
+  Search queries are nonblank, at most 200 characters and stripped before use.
+  Autocomplete limits are 1–10 (default 10); fuzzy limits are 1–100 (default 20).
+  Controller integration tests use mocked flows; dedicated advice tests cover
+  exception mappings. Serve the checked-in `openapi.yml` at `/openapi.yml` and
+  locally packaged Swagger UI at `/swagger-ui.html`.
+- [x] **T18 — Add PostgreSQL to Compose.** Configure persistent storage, health
+  checks and logical replication for Debezium.
+- [x] **T19 — Add Flyway migrations.** Define the ERD schema and constraints in
+  `db/migration/V1__initial.sql`, including one active hold per listing. Put audit
+  timestamps after primary keys; append-only outbox/failed events omit `updated_at`.
+  Apply migrations before runtime database use and during isolated code generation.
+- [x] **T20 — Generate jOOQ classes and implement repositories.** Generate from the
+  migrated isolated database and implement listing, reservation, generic outbox and
+  failure stores. Support row locks, version-checked listing updates and skip-locked
+  expiry claims on both listing and reservation rows. Outbox aggregate IDs have no
+  listing foreign key. Failure inserts generate IDs/timestamps and join the caller's
+  transaction when present.
+- [x] **T21 — Wire transaction adapters.** Share one Spring transaction across jOOQ
+  writes; use the application clock after locking in lock-based expiry flows.
+- [ ] **T22 — Finish database guarantee tests.** Existing tests cover transaction
+  commit/rollback, listing locks, the active-hold constraint and skip-locked claims;
+  E2E tests cover competing buyers and expired-hold replacement. Still verify
+  cancellation/completion/expiry races, disjoint concurrent expiry batches,
+  concurrently superseded holds and whole-batch rollback on a later expiry failure.
+- [x] **T23 — Add Kafka to Compose.** Configure persistent single-node KRaft and
+  initialize `listing-changed.v1` and Connect internal topics.
+- [x] **T24 — Add Debezium/Kafka Connect.** Register the outbox connector, route by
+  versioned `event_type` and key by listing ID. E2E tests exercise delivery; explicit
+  commit-only and restart-recovery verification remains under T29.
+- [x] **T25 — Add Elasticsearch and its mapping.** Configure persistent Compose
+  storage, health checks and index initialization for prefix/fuzzy queries.
+- [x] **T26 — Implement Elasticsearch adapters.** Use the Java client with bounded
+  requests, availability filtering and external-version indexing. Return partial
+  matches on query timeouts/shard failures; `SearchListings` logs WARN and returns
+  only projection arrays, including empty partial results. Transport and total
+  search failures propagate.
+- [x] **T27 — Add Kafka listener adapters.** Forward typed listing events without
+  duplicate DTO validation; scope deserialization to the listing listener factory.
+  A shared error handler retries `RetryableException` with configurable count/delay;
+  permanent/unexpected failures go directly to generic `FailedEventRecoverer`.
+  Record through a single auto-commit INSERT without an explicit transaction wrapper
+  or DLT. Advance offsets only after processing or durable recording succeeds;
+  recording failures remain recoverable. Embedded Kafka tests mock indexing and
+  recording to verify forwarding, retries and recovery.
+- [x] **T28 — Wire background expiration.** Schedule one bounded batch per fixed
+  delay with a positive configurable size and a disable switch. Log progress,
+  possible backlog and failures; allow later runs after failure. Verify wiring,
+  validation, delegation and recovery without external services.
 
 ## 4. Full-system verification and performance
 
-- [ ] **T29 — Verify end-to-end recovery.** Exercise all business flows, dependency
-  outages and restarts. Confirm eventual index convergence and correct reservation
-  decisions even when search results are stale.
-- [ ] **T30 — Finish the Compose experience.** Containerize the application and wire
-  configuration/readiness so `docker compose up --build -d` starts everything. Add a
-  smoke script and concise run/test/recovery instructions.
-- [ ] **T31 — Add repeatable load tests.** Generate representative data, measure
-  latency and commit-to-search freshness, and establish a local baseline.
-  The opt-in Gatling Java [reservation contention scenario](../../src/gatling/java/com/onurkayabasi/listingservice/ReservationContentionSimulation.java)
-  measures competing buyers through HTTP with fresh listings, one-winner checks
-  and built-in Gatling metrics and reports. Search workloads and freshness tests remain.
+- [ ] **T29 — Finish end-to-end recovery tests.** Existing E2E tests cover listing
+  create/update and search sync, competing reservations, same-buyer retries,
+  expired-hold replacement, cancellation and scheduled expiry. Still cover sale
+  completion, dependency outages/restarts, commit-only outbox delivery, recovery
+  convergence and reservation decisions from stale search results.
+- [ ] **T30 — Finish the Compose experience.** `run-local.sh` starts infrastructure,
+  runs the app through Gradle and enables Connect after migrations; README covers
+  local startup, tests and configuration. Still containerize the app, support
+  `docker compose up --build -d`, and add a smoke script and recovery instructions.
+- [ ] **T31 — Finish repeatable load tests.** The opt-in Gatling
+  [reservation contention scenario](../../src/gatling/java/com/onurkayabasi/listingservice/ReservationContentionSimulation.java)
+  uses fresh listings, competing HTTP buyers, one-winner checks and HTML reports.
+  Still add representative search data/workloads, commit-to-search freshness
+  measurements and a recorded local baseline.
 - [ ] **T32 — Evaluate and tune capacity.** Run the agreed workload on suitable
-  hardware, tune measured bottlenecks in separate changes, and record results and
-  limitations. Keep diagrams aligned with reviewed implementation decisions.
+  hardware, tune measured bottlenecks and record results/limitations. Keep diagrams
+  aligned with implementation decisions.
 
 ## Final acceptance
 
-- Application flows are testable without PostgreSQL, Elasticsearch or Kafka;
-  framework-specific concerns remain in adapters and wiring.
-- The complete system starts through Compose and survives restart with data intact.
-- Concurrent requests never allocate an item twice; state changes and events remain
-  atomic. Failures, duplicates and replay do not regress indexed state.
-- Search normally reflects commits within two seconds. Stale results cannot bypass
+- Flows are testable without infrastructure; protocol/framework concerns stay in
+  entrypoints, adapters and wiring.
+- Compose starts the complete system and restarts preserve data.
+- Concurrent requests cannot allocate an item twice; state/outbox writes are atomic.
+  Failures, duplicates and replay cannot regress indexed state.
+- Search normally reflects commits within two seconds; stale results cannot bypass
   PostgreSQL reservation checks.
-- Capacity target: **50,000 total requests/second**, **80% autocomplete / 20% fuzzy
-  search**, **10 million listings**, **p95 <=100 ms**, **p99 <=250 ms**. Report actual
-  results; local Compose alone does not demonstrate this capacity.
-- Flyway migrations define the schema, and a clean build can generate jOOQ classes
-  from an isolated PostgreSQL database migrated with those same files.
+- Capacity target: **50,000 requests/second**, **80% autocomplete / 20% fuzzy search**,
+  **10 million listings**, **p95 <=100 ms**, **p99 <=250 ms**. Report measurements;
+  local Compose alone does not demonstrate this capacity.
+- Clean builds generate jOOQ from isolated PostgreSQL using runtime Flyway migrations.
 - Formatting and relevant tests pass; no unused dependencies remain.
